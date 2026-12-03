@@ -4541,6 +4541,170 @@ const CALCS = {
     },
 
 
+    /* --- Вентиляция: воздухообмен помещения, квартира целиком, сечение воздуховода --- */
+    vent: {
+      // Типовая производительность бытовых осевых вентиляторов: [диаметр мм, м³/ч]
+      fans: [[100, 100], [125, 180], [150, 280], [200, 420]],
+      // Стандартные круглые каналы, мм
+      ducts: [100, 125, 150, 160, 200, 250, 315],
+      // Плоские каналы, мм — когда круглый некуда спрятать (вытяжка над плитой)
+      flats: [[55, 110], [60, 204]],
+      // Нормы СП 54.13330: fixed — м³/ч на помещение, area — м³/ч на м², krat — объёмов в час
+      kinds: { living: 'area', kitchen: 'fixed', bathroom: 'fixed', toilet: 'fixed', combined: 'fixed', cellar: 'krat', banya: 'krat', garage: 'krat' },
+      modeLabel: 'Что считаем',
+      modes: [
+        { id: 'room', label: 'Помещение', fields: [
+          { id: 'len', label: 'Длина', unit: 'м', value: '4' },
+          { id: 'wid', label: 'Ширина', unit: 'м', value: '3' },
+          { id: 'hei', label: 'Высота потолка', unit: 'м', value: '2.5' },
+          { id: 'people', label: 'Людей бывает', unit: 'чел, необязательно', int: true, max: 50, maxText: 'Больше 50 человек в одном помещении — это уже общественное здание, у него свои нормы (СП 60).' },
+        ], presets: [
+          { label: 'Высота', fieldId: 'hei', unit: 'м', items: [['2,5', '2.5'], ['2,7', '2.7'], ['3', '3']] },
+        ] },
+        { id: 'house', label: 'Квартира / дом целиком', fields: [
+          { id: 'liveArea', label: 'Жилая площадь', unit: 'м², комнаты без кухни и санузлов', value: '40' },
+          { id: 'kitchens', label: 'Кухонь', unit: 'шт', value: '1', int: true, max: 20 },
+          { id: 'bathrooms', label: 'Ванных', unit: 'шт', value: '1', int: true, max: 20 },
+          { id: 'toilets', label: 'Отдельных санузлов', unit: 'шт', value: '1', int: true, max: 20 },
+          { id: 'combined', label: 'Совмещённых санузлов', unit: 'шт', value: '0', int: true, max: 20 },
+        ] },
+        { id: 'duct', label: 'Сечение воздуховода', fields: [
+          { id: 'flow', label: 'Расход воздуха', unit: 'м³/ч', value: '300' },
+          { id: 'speed', label: 'Скорость в канале', unit: 'м/с', value: '4' },
+        ], presets: [
+          { label: 'Расход', fieldId: 'flow', unit: 'м³/ч', items: [['Ванная', '50'], ['Кухня', '100'], ['Квартира', '300']] },
+          { label: 'Скорость', fieldId: 'speed', unit: 'м/с', items: [['Тихо', '3'], ['Обычная', '4'], ['Короткий прямой', '6']] },
+        ] },
+      ],
+      common: [
+        { id: 'normFixed', label: 'Норма', unit: 'м³/ч, по СП — можно поменять', value: '100', group: 'nFixed' },
+        { id: 'normArea', label: 'Норма', unit: 'м³/ч на 1 м² площади', value: '3', group: 'nArea' },
+        { id: 'normKrat', label: 'Норма', unit: 'кратность, объёмов в час', value: '2', group: 'nKrat' },
+        { id: 'perPerson', label: 'Норма на человека', unit: 'м³/ч', value: '30', group: 'person' },
+      ],
+      selects: [
+        { id: 'rtype', label: 'Тип помещения', default: 'living', group: 'roomSel', choices: [
+          { id: 'living', label: 'Жилая комната', hint: '3 м³/ч на каждый м² площади', sets: { normArea: '3' } },
+          { id: 'kitchen', label: 'Кухня', hint: 'не меньше 100 м³/ч', sets: { normFixed: '100' } },
+          { id: 'bathroom', label: 'Ванная', hint: 'не меньше 50 м³/ч', sets: { normFixed: '50' } },
+          { id: 'toilet', label: 'Санузел', hint: 'не меньше 50 м³/ч', sets: { normFixed: '50' } },
+          { id: 'combined', label: 'Совмещённый санузел', hint: 'не меньше 50 м³/ч', sets: { normFixed: '50' } },
+          { id: 'cellar', label: 'Погреб', hint: 'кратность 2 — два объёма в час', sets: { normKrat: '2' } },
+          { id: 'banya', label: 'Баня', hint: 'кратность 5', sets: { normKrat: '5' } },
+          { id: 'garage', label: 'Гараж', hint: 'кратность 4', sets: { normKrat: '4' } },
+        ] },
+      ],
+      groups(v, mode, extras, sel) {
+        const kind = this.kinds[sel.rtype] || 'area';
+        return { roomSel: mode === 'room', person: mode === 'room',
+          nFixed: mode === 'room' && kind === 'fixed', nArea: mode === 'room' && kind === 'area', nKrat: mode === 'room' && kind === 'krat' };
+      },
+      pickDuct(flow, speed) {
+        const S = flow / 3600 / speed;
+        for (const d of this.ducts) {
+          const A = Math.PI / 4 * (d / 1000) * (d / 1000);
+          const vAct = flow / 3600 / A;
+          // Берём самый узкий канал, где скорость не сильно выше заданной (полметра в запасе)
+          if (vAct <= speed + 0.5) return { d, A, v: vAct, S };
+        }
+        return null;
+      },
+      draw(v, mode, box, view) {
+        const V = window.CalcViz;
+        if (!V) return false;
+        if (mode === 'room') {
+          if (!pos(v.len) || !pos(v.wid)) return false;
+          const pts = [[0, 0], [v.len, 0], [v.len, v.wid], [0, v.wid]];
+          const dims = [
+            { from: [0, 0], to: [v.len, 0], label: fmt(v.len) + ' м', offset: 22 },
+            { from: [v.len, 0], to: [v.len, v.wid], label: fmt(v.wid) + ' м', offset: 22 },
+          ];
+          hlDims(dims, view.focus, { len: 0, wid: 1 });
+          V.shape(box, pts, dims, { center: fmt(v.len * v.wid * (pos(v.hei) ? v.hei : 0)) + ' м³', title: 'Помещение', mini: view.mini,
+            caption: 'Площадь ' + fmt(v.len * v.wid) + ' м², высота ' + fmt(pos(v.hei) ? v.hei : 0) + ' м' });
+          return true;
+        }
+        if (mode === 'duct') {
+          if (!pos(v.flow) || !pos(v.speed)) return false;
+          const pick = this.pickDuct(v.flow, v.speed);
+          if (!pick) return false;
+          const r = pick.d / 2000;
+          const pts = [[-r, -r], [r, -r], [r, r], [-r, r]];
+          const dims = [{ from: [-r, 0], to: [r, 0], label: '⌀ ' + pick.d + ' мм', offset: 18 }];
+          V.shape(box, pts, dims, { circle: { cx: 0, cy: 0, r }, title: 'Воздуховод', mini: view.mini,
+            center: fmt(pick.v, 1) + ' м/с', caption: 'Канал Ø' + pick.d + ' мм: ' + fmt(v.flow) + ' м³/ч при ' + fmt(pick.v, 1) + ' м/с' });
+          return true;
+        }
+        return false;
+      },
+      compute(v, mode, sel) {
+        if (mode === 'room') {
+          if (!pos(v.len) || !pos(v.wid) || !pos(v.hei)) return null;
+          const kind = this.kinds[sel.rtype] || 'area';
+          const area = v.len * v.wid, vol = area * v.hei;
+          let byNorm, normText;
+          if (kind === 'fixed') { if (!pos(v.normFixed)) return null; byNorm = v.normFixed; normText = 'норма для этого типа помещения'; }
+          else if (kind === 'area') { if (!pos(v.normArea)) return null; byNorm = v.normArea * area; normText = fmt(v.normArea) + ' м³/ч на каждый м² × ' + fmt(area) + ' м²'; }
+          else { if (!pos(v.normKrat)) return null; byNorm = v.normKrat * vol; normText = 'кратность ' + fmt(v.normKrat) + ' × объём ' + fmt(vol) + ' м³'; }
+          const perP = pos(v.perPerson) ? v.perPerson : 30;
+          const byPeople = pos(v.people) ? v.people * perP : 0;
+          const need = Math.max(byNorm, byPeople);
+          const rows = [
+            ['Объём помещения', fmt(vol) + ' м³ (' + fmt(area) + ' м² × ' + fmt(v.hei) + ' м)'],
+            ['По норме', fmtInt(byNorm) + ' м³/ч — ' + normText],
+          ];
+          if (byPeople) rows.push(['По людям', fmtInt(byPeople) + ' м³/ч — ' + fmtInt(v.people) + ' чел × ' + fmtInt(perP) + ' м³/ч']);
+          if (byPeople > byNorm) rows.push(['Берём большее', 'люди расходуют больше воздуха, чем требует норма на помещение']);
+          let fanD = null, fanText;
+          for (const [d, cap] of this.fans) { if (cap >= need) { fanD = d; fanText = 'Ø' + d + ' мм — типовая производительность около ' + cap + ' м³/ч'; break; } }
+          if (!fanD) fanText = 'бытовой вентилятор до Ø200 не потянет: нужен канальный от ' + fmtInt(need) + ' м³/ч';
+          rows.push(['Вентилятор', fanText]);
+          return {
+            main: { label: 'Нужный воздухообмен', value: fmtInt(need) + ' м³/ч' + (fanD ? ' · вентилятор Ø' + fanD : '') },
+            rows, cost: [],
+            note: 'Вытяжка работает, только если есть приток: воздух заходит через открытое окно или приточный клапан в стене (один клапан — около 30 м³/ч). Для ванной и кухни берите вентилятор с обратным клапаном, чтобы не тянуло из соседних квартир. Нормы — по СП 54.13330, поле «Норма» можно поменять под свой документ.',
+          };
+        }
+        if (mode === 'house') {
+          if (!pos(v.liveArea)) return null;
+          const rows = [], cost = [];
+          let total = 0;
+          const add = (label, n, per) => { if (pos(n) && n > 0) { rows.push([label + (n > 1 ? ' × ' + fmtInt(n) : ''), fmtInt(per * n) + ' м³/ч']); total += per * n; } };
+          add('Жилые комнаты (' + fmt(v.liveArea) + ' м² по 3 м³/ч)', 1, v.liveArea * 3);
+          add('Кухня', v.kitchens, 100);
+          add('Ванная', v.bathrooms, 50);
+          add('Санузел', v.toilets, 50);
+          add('Совмещённый санузел', v.combined, 50);
+          if (!total) return { error: 'Заполните хотя бы одно помещение: жилую площадь, кухню или санузел.' };
+          const klap = Math.ceil(total / 30);
+          rows.push(['Итого вытяжка', fmtInt(total) + ' м³/ч — столько же нужно притока']);
+          rows.push(['Приточные клапаны', 'около ' + fmtInt(klap) + ' шт по 30 м³/ч, в жилых комнатах']);
+          return {
+            main: { label: 'Вытяжка по нормам СП', value: fmtInt(total) + ' м³/ч, приток столько же' },
+            rows, cost,
+            note: 'Вытяжка в квартире и доме — естественная: вентканалы из кухни и санузлов. Она работает, только если есть приток: приточные клапаны в жилых комнатах или проветривание, без притока вытяжка тянет вполсилы. Если ставите приточную установку — её производительность берут по этой же цифре. Нормы — по СП 54.13330.',
+          };
+        }
+        if (!pos(v.flow) || !pos(v.speed)) return null;
+        if (v.speed > 8) return { error: 'Быстрее 8 м/с в бытовом канале не гонят: будет шум и свист. Увеличьте сечение или разбейте расход на несколько каналов.', field: 'speed' };
+        const pick = this.pickDuct(v.flow, v.speed);
+        if (!pick) return { error: 'Больше ~1600 м³/ч одним бытовым каналом не перекачивают: нужен расчёт сети с несколькими каналами и подбором по сопротивлению. Это уже проект вентиляции.', field: 'flow' };
+        const rows = [
+          ['Сечение по скорости ' + fmt(v.speed) + ' м/с', fmt(pick.S * 10000) + ' см²'],
+          ['Ближайший круглый канал', 'Ø' + pick.d + ' мм'],
+          ['Скорость в нём', fmt(pick.v, 1) + ' м/с' + (pick.v > 5 ? ' — шумновато, лучше канал больше' : ' — нормально для квартиры')],
+        ];
+        const flat = this.flats.find(([a, b]) => (a * b) / 1e6 >= pick.S);
+        rows.push(['Плоский канал', flat ? flat[0] + ' × ' + flat[1] + ' мм — если круглый некуда спрятать (вытяжка над плитой)' : 'не подходит: нужное сечение больше плоского 60 × 204']);
+        return {
+          main: { label: 'Воздуховод', value: 'Ø' + pick.d + ' мм' },
+          rows, cost: [],
+          note: 'Чем выше скорость, тем шумнее канал и больше сопротивление — вентилятор работает хуже. В квартире держат 3–5 м/с, на коротком прямом участке можно 6. Расчёт без учёта сопротивления сети: для длинной трассы с поворотами сечение берут с запасом.',
+        };
+      },
+    },
+
+
     /* --- Сечение кабеля: подбор по мощности или проверка своего сечения (таблицы ПУЭ) --- */
     cable: {
       // Допустимые токи, А, и рекомендуемый автомат: [сечение мм², ток открыто, ток в стене/трубе,
@@ -5688,6 +5852,26 @@ const CALCS = {
     }),
     helpPics: ['len', 'wid'],
   });
+  Object.assign(CALCS.vent, {
+    help: {
+      len: 'Длина помещения.',
+      wid: 'Ширина помещения.',
+      hei: 'Высота от пола до потолка.',
+      people: 'Сколько человек обычно бывает в помещении. Пусто — считаем только по норме на помещение.',
+      normFixed: 'Минимальный воздухообмен для этого типа помещения по СП 54.13330: кухня — 100 м³/ч, ванная и санузлы — 50.',
+      normArea: 'Сколько кубометров в час нужно на каждый квадратный метр жилой площади. По СП — 3 м³/ч на м².',
+      normKrat: 'Сколько раз в час воздух должен полностью обновиться. Погреб — 2, гараж — 4, баня — 5.',
+      perPerson: 'Норма свежего воздуха на человека. По СП — 30 м³/ч.',
+      liveArea: 'Суммарная площадь жилых комнат: спален, гостиной, детских. Кухню и санузлы не считайте — они ниже отдельными строками.',
+      kitchens: 'На каждую кухню — вытяжка 100 м³/ч.',
+      bathrooms: 'На каждую ванную — 50 м³/ч.',
+      toilets: 'На каждый отдельный санузел — 50 м³/ч.',
+      combined: 'На совмещённый санузел — 50 м³/ч.',
+      flow: 'Сколько кубометров в час прогоняет вентилятор или должна пропускать трасса. Если считали помещение — возьмите цифру оттуда.',
+      speed: 'Скорость воздуха в канале. В квартире держат 3–5 м/с: быстрее — шумно, медленнее — канал выходит толстым.',
+    },
+    helpPics: ['len', 'wid'],
+  });
   Object.assign(CALCS.drywall, {
     help: Object.assign({}, ROOM_HELP, {
       plen: 'Длина перегородки от стены до стены.',
@@ -6109,7 +6293,7 @@ const CALCS = {
     if (window.CalcViz) window.CalcViz.rotatable(vizBox, () => ({ yaw: state.yaw, pitch: state.pitch, zoom: state.zoom }), (view) => { state.yaw = view.yaw; state.pitch = view.pitch; state.zoom = view.zoom; drawViz(); syncHash(); });
 
     function costRows(r) {
-      return r.cost.map((c) => {
+      return (r.cost || []).map((c) => {
         const price = parseNum(state.prices[c.priceId]);
         return Object.assign({}, c, { sum: price != null ? c.amount * price : null });
       });
