@@ -13,7 +13,7 @@ HOST="kor-nil.ru"
 ENDPOINT="https://yandex.com/indexnow"
 
 if [ "$#" -gt 0 ]; then
-  URLS=$(printf 'https://%s%s\n' "$HOST" "$@")
+  URLS=$(for u in "$@"; do printf 'https://%s%s\n' "$HOST" "$u"; done)
 else
   URLS=$(grep -o '<loc>[^<]*</loc>' dist/sitemap.xml | sed 's/<[^>]*>//g')
 fi
