@@ -2945,6 +2945,128 @@ const CALCS = {
       },
     },
 
+    /* --- Утеплитель: стены с проёмами, пол/потолок/крыша, своя площадь --- */
+    insul: {
+      modeLabel: 'Что утепляем',
+      finishes: { wall: 'Утепляем', none: 'Не утепляем' },
+      modes: [
+        { id: 'rect', label: 'Стены дома по размерам', room: true, fields: [
+          { id: 'len', label: 'Длина дома', unit: 'м', value: '6' },
+          { id: 'wid', label: 'Ширина дома', unit: 'м', value: '4' },
+          { id: 'hei', label: 'Высота стен', unit: 'м', value: '3' },
+        ] },
+        { id: 'plan', label: 'Стены своим планом', room: true, plan: { simple: true }, fields: [
+          { id: 'hei', label: 'Высота стен', unit: 'м', value: '3' },
+        ] },
+        { id: 'flat', label: 'Пол, потолок или крыша', fields: [
+          { id: 'flen', label: 'Длина', unit: 'м', value: '6' },
+          { id: 'fwid', label: 'Ширина', unit: 'м', value: '4' },
+          { id: 'count', label: 'Таких плоскостей', unit: 'шт: у двускатной крыши — 2 ската', value: '1', int: true, max: 20, maxText: 'Больше 20 одинаковых плоскостей не бывает: проверьте число.' },
+        ] },
+        { id: 'area', label: 'Своя площадь', fields: [
+          { id: 'area', label: 'Площадь утепления', unit: 'м²', value: '50' },
+        ] },
+      ],
+      common: [
+        { id: 'thick', label: 'Толщина слоя', unit: 'мм', value: '100' },
+        { id: 'slab', label: 'Толщина одной плиты', unit: 'мм', value: '50' },
+        { id: 'packM2', label: 'В упаковке', unit: 'м² при этой толщине плиты', value: '12' },
+        { id: 'waste', label: 'Запас', unit: '%, на подрезку и подгонку', value: '5' },
+      ],
+      presets: [
+        { label: 'Слой', fieldId: 'thick', unit: 'мм', items: [['50', '50'], ['100', '100'], ['150', '150'], ['200', '200'], ['250', '250']] },
+        { label: 'Плита', fieldId: 'slab', unit: 'мм', items: [['50', '50'], ['100', '100']] },
+      ],
+      prices: [{ id: 'pack', label: 'Цена упаковки', unit: '₽' }],
+      roomOpts: {
+        finishes: { wall: 'Утепляем', none: 'Не утепляем' }, defaultFinish: 'wall', wallWord: 'Стена',
+        openingsTitle: 'Окна и двери на этой стене (нажмите на проём в развёртке, чтобы найти его):',
+        hint: 'Нажмите на стену, чтобы включить или выключить утепление. Окна и двери тяните по стене, можно перетащить на соседнюю.',
+      },
+      lens(v, mode, extras) {
+        if (mode === 'rect') return (pos(v.len) && pos(v.wid)) ? [v.len, v.wid, v.len, v.wid] : null;
+        const P = window.CalcPlan; if (!P || !extras.plan) return null;
+        const g = P.geometry(extras.plan, { w: 1, depth: 1, above: 0 });
+        return g.valid ? g.edges.map((e) => e.len) : null;
+      },
+      draw(v, mode, box, view, extras) {
+        const V = window.CalcViz; if (!V) return false;
+        if (mode === 'flat') {
+          if (!pos(v.flen) || !pos(v.fwid)) return false;
+          const pts = [[0, 0], [v.flen, 0], [v.flen, v.fwid], [0, v.fwid]];
+          const dims = [
+            { from: [0, 0], to: [v.flen, 0], label: fmt(v.flen) + ' м', offset: 22 },
+            { from: [v.flen, 0], to: [v.flen, v.fwid], label: fmt(v.fwid) + ' м', offset: 22 },
+          ];
+          hlDims(dims, view.focus, { flen: 0, fwid: 1 });
+          const n = Math.max(1, v.count || 1);
+          V.shape(box, pts, dims, { center: fmt(v.flen * v.fwid * n) + ' м²', title: 'Плоскость', mini: view.mini,
+            caption: fmt(v.flen) + ' × ' + fmt(v.fwid) + ' м' + (n > 1 ? ' × ' + fmtInt(n) + ' шт' : '') + ', слой ' + fmt(pos(v.thick) ? v.thick : 0) + ' мм' });
+          return true;
+        }
+        if (mode === 'area' || !pos(v.hei)) return false;
+        let verts = null;
+        if (mode === 'rect') { if (pos(v.len) && pos(v.wid)) verts = [[0, 0], [v.len, 0], [v.len, v.wid], [0, v.wid]]; }
+        else { const P = window.CalcPlan; if (P && extras.plan) { const g = P.geometry(extras.plan, { w: 1, depth: 1, above: 0 }); if (g.valid) verts = g.verts; } }
+        if (!verts) return false;
+        const R = window.CalcRoom;
+        const lens = verts.map((a, i) => { const b = verts[(i + 1) % verts.length]; return Math.hypot(b[0] - a[0], b[1] - a[1]); });
+        const m = R && extras.room ? R.measure(extras.room, lens, v.hei, this.finishes, 'wall') : null;
+        const t = Math.max(0.05, (pos(v.thick) ? v.thick : 50) / 1000);
+        const prisms = [];
+        verts.forEach((a, i) => {
+          if (m && m.walls[i] && m.walls[i].finish !== 'wall') return;
+          const b = verts[(i + 1) % verts.length];
+          const len = lens[i], dx = (b[0] - a[0]) / len, dy = (b[1] - a[1]) / len;
+          const nx = -dy * t, ny = dx * t;
+          prisms.push({ poly: [a, b, [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]], z: 0, dz: v.hei });
+        });
+        if (!prisms.length) return false;
+        const dims = verts.length <= 8 ? verts.map((a, i) => { const b = verts[(i + 1) % verts.length]; return { from: [a[0], a[1], v.hei], to: [b[0], b[1], v.hei], label: (i + 1) + ': ' + fmt(lens[i]) + ' м', offset: -18 }; }) : [];
+        dims.push({ from: [verts[0][0], verts[0][1], 0], to: [verts[0][0], verts[0][1], v.hei], label: 'высота ' + fmt(v.hei) + ' м', offset: -28 });
+        hlDims(dims, view.focus, { len: '1:', wid: '2:', hei: 'высота' });
+        V.iso(box, prisms, dims, { yaw: view.yaw, pitch: view.pitch, zoom: view.zoom, mini: view.mini, ground: true, caption: 'Утепление стен, слой ' + fmt(pos(v.thick) ? v.thick : 0) + ' мм. Потяните, чтобы повернуть.' });
+        return true;
+      },
+      compute(v, mode, sel, extras) {
+        if (!pos(v.thick) || !pos(v.slab) || !pos(v.packM2)) return null;
+        if (v.slab > v.thick) return { error: 'Плита толще слоя: ' + fmt(v.slab) + ' мм не влезет в ' + fmt(v.thick) + ' мм. Возьмите плиту потоньше или увеличьте слой.', field: 'slab' };
+        let area, wallRows = [], openings = 0;
+        if (mode === 'rect' || mode === 'plan') {
+          const R = window.CalcRoom; const lens = this.lens(v, mode, extras);
+          if (mode === 'plan' && !lens && extras.plan) return { error: 'Контур дома пересекает сам себя — поправьте углы на плане.' };
+          if (!R || !extras.room || !lens || !pos(v.hei)) return null;
+          const m = R.measure(extras.room, lens, v.hei, this.finishes, 'wall');
+          if (!m.by.wall.n) return { error: 'Все стены помечены «не утепляем» — отметьте на развёртке, какие стены утепляем.' };
+          area = m.by.wall.area;
+          openings = m.openings;
+          m.walls.forEach((w) => wallRows.push(['Стена ' + (w.i + 1), w.finish === 'wall' ? fmt(w.net) + ' м²' + (w.count ? ' (проёмов ' + w.count + ')' : '') : 'не утепляем']));
+        } else if (mode === 'flat') {
+          if (!pos(v.flen) || !pos(v.fwid)) return null;
+          area = v.flen * v.fwid * Math.max(1, v.count || 1);
+        } else {
+          if (!pos(v.area)) return null;
+          area = v.area;
+        }
+        const layers = Math.ceil(v.thick / v.slab - 1e-9);
+        const wasteK = 1 + (v.waste || 0) / 100;
+        const vol = area * v.thick / 1000;
+        const packArea = area * layers * wasteK;
+        const packs = Math.ceil(packArea / v.packM2 - 1e-9);
+        const rows = [
+          ['Площадь утепления', fmt(area) + ' м²' + (openings ? ' (проёмы ' + fmt(openings) + ' м² вычтены)' : '')],
+          ['Слой ' + fmt(v.thick) + ' мм', fmtInt(layers) + ' × плита ' + fmt(v.slab) + ' мм' + (layers > 1 ? ' — стыки слоёв вразбежку' : '')],
+          ['Объём утеплителя', fmt(vol, 2) + ' м³'],
+          ['Плит с запасом ' + fmt(v.waste || 0) + '%', fmt(packArea) + ' м²'],
+          ['Упаковок по ' + fmt(v.packM2) + ' м²', fmtInt(packs) + ' шт'],
+        ];
+        wallRows.forEach((r) => rows.push(r));
+        return { main: { label: 'Нужно утеплителя', value: fmtInt(packs) + ' ' + plural(packs, 'упаковка', 'упаковки', 'упаковок') + ' · ' + fmt(vol, 2) + ' м³' }, rows,
+          cost: [{ label: 'Утеплитель', amount: packs, unit: plural(packs, 'упаковка', 'упаковки', 'упаковок'), priceId: 'pack' }],
+          note: 'Метраж в упаковке зависит от толщины плиты: у плиты 50 мм квадратов в пачке вдвое больше, чем у 100 мм той же линейки, — смотрите на этикетку. Слои кладут вразбежку: стыки верхнего слоя не должны совпадать со стыками нижнего. Снаружи утеплитель защищают ветрозащитной мембраной, изнутри жилого помещения — пароизоляцией.' };
+      },
+    },
+
     /* --- Забор: по длине или по плану участка; типы забора и ворот --- */
     fence: {
       modeLabel: 'Как задаём забор',
@@ -5927,6 +6049,22 @@ const CALCS = {
       cubes: 'Сколько кубометров в счёте или в машине.',
     },
     helpPics: ['len', 'wid', 'hei', 'beamW', 'beamH'],
+  });
+  Object.assign(CALCS.insul, {
+    help: {
+      len: 'Длина дома по наружным стенам.',
+      wid: 'Ширина дома по наружным стенам.',
+      hei: 'Высота стен, которые утепляете, без фронтонов.',
+      flen: 'Длина плоскости. У крыши меряйте скат по его поверхности, а не проекцию на дом.',
+      fwid: 'Ширина плоскости. У ската крыши — это длина дома вместе со свесами.',
+      count: 'Сколько одинаковых плоскостей утепляете. Двускатная крыша — 2 ската, пол и потолок считайте по одному.',
+      area: 'Площадь утепления, если она уже известна — например, из расчёта кровли или стен.',
+      thick: 'Толщина утепления. Средняя полоса: стены каркасного дома 150–200 мм, потолок по холодному чердаку 200–300, пол 100–150. Точную толщину считает теплотехнический расчёт под ваш регион.',
+      slab: 'Толщина одной плиты или рулона. Ходовые — 50 и 100 мм; слой 150 мм набирают из плит 100 + 50.',
+      packM2: 'Сколько квадратных метров в одной упаковке — написано на этикетке. У плиты 50 мм в пачке вдвое больше квадратов, чем у 100 мм той же линейки.',
+      waste: 'Запас на подрезку у проёмов и стыков. Обычно 5%, для крыши с мансардными изломами — 10%.',
+    },
+    helpPics: ['len', 'wid', 'hei', 'flen', 'fwid'],
   });
   Object.assign(CALCS.bulk, {
     help: {
