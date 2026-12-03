@@ -2773,6 +2773,178 @@ const CALCS = {
       },
     },
 
+    /* --- Брус: стены дома или бани с проёмами, конвертер штуки ↔ кубы --- */
+    beam: {
+      modeLabel: 'Что считаем',
+      finishes: { wall: 'Брус', none: 'Без стены (уже есть, соседняя)' },
+      modes: [
+        { id: 'rect', label: 'Дом или баня по размерам', room: true, fields: [
+          { id: 'len', label: 'Длина', unit: 'м', value: '6' },
+          { id: 'wid', label: 'Ширина', unit: 'м', value: '4' },
+          { id: 'hei', label: 'Высота стен', unit: 'м', value: '3' },
+        ] },
+        { id: 'plan', label: 'Свой план (Г-образный…)', room: true, plan: { simple: true }, fields: [
+          { id: 'hei', label: 'Высота стен', unit: 'м', value: '3' },
+        ] },
+        { id: 'conv', label: 'Штуки ↔ кубы', fields: [
+          { id: 'pieces', label: 'Штук бруса', unit: 'шт', value: '10', int: true, group: 'dirP' },
+          { id: 'cubes', label: 'Кубометров', unit: 'м³', value: '2', group: 'dirC' },
+        ] },
+      ],
+      common: [
+        { id: 'beamW', label: 'Ширина бруса', unit: 'мм — толщина стены', value: '150', max: 300, maxText: 'Брус шире 300 мм не выпускают: проверьте число.' },
+        { id: 'beamH', label: 'Высота бруса', unit: 'мм — высота венца', value: '150', max: 300, maxText: 'Брус выше 300 мм не выпускают: проверьте число.' },
+        { id: 'beamL', label: 'Длина бруса', unit: 'м', value: '6' },
+        { id: 'inner', label: 'Внутренние стены из бруса', unit: 'м, необязательно', group: 'walls' },
+        { id: 'waste', label: 'Запас', unit: '%, на подрезку и отбраковку', value: '5', group: 'walls' },
+        { id: 'density', label: 'Плотность древесины', unit: 'кг/м³, сосна ест. влажности ≈ 500', value: '500' },
+        { id: 'gableH', label: 'Высота фронтона', unit: 'м: при ширине 4 м и уклоне 30° ≈ 1,2', value: '1.2', group: 'gable' },
+      ],
+      presets: [
+        { label: 'Сечение', unit: 'мм', items: [['100×100', { beamW: '100', beamH: '100' }], ['100×150', { beamW: '100', beamH: '150' }], ['150×150', { beamW: '150', beamH: '150' }], ['150×200', { beamW: '150', beamH: '200' }], ['200×200', { beamW: '200', beamH: '200' }]] },
+        { label: 'Длина бруса', fieldId: 'beamL', unit: 'м', items: [['3', '3'], ['4', '4'], ['6', '6']] },
+      ],
+      selects: [
+        { id: 'gables', label: 'Фронтоны', default: 'no', group: 'gableSel', choices: [
+          { id: 'no', label: 'Нет', hint: 'фронтоны зашьют каркасом или их нет' },
+          { id: 'two', label: 'Два, из того же бруса', hint: 'треугольники на коротких стенах под двускатную крышу' },
+        ] },
+        { id: 'dir', label: 'Направление', default: 'p2c', group: 'convSel', choices: [
+          { id: 'p2c', label: 'Штуки → кубы', hint: 'сколько кубов заказывать под нужное число брусьев' },
+          { id: 'c2p', label: 'Кубы → штуки', hint: 'сколько брусьев привезут за оплаченные кубы' },
+        ] },
+      ],
+      prices: [{ id: 'cube', label: 'Цена бруса', unit: '₽ за м³' }],
+      roomOpts: {
+        finishes: { wall: 'Брус', none: 'Без стены (уже есть, соседняя)' }, defaultFinish: 'wall', wallWord: 'Стена',
+        openingsTitle: 'Окна и двери на этой стене (нажмите на проём в развёртке, чтобы найти его):',
+        hint: 'Нажмите на стену, чтобы включить или выключить её. Окна и двери тяните по стене, можно перетащить на соседнюю.',
+      },
+      groups(v, mode, extras, sel) {
+        const walls = mode !== 'conv';
+        return { walls, convSel: mode === 'conv', dirP: mode === 'conv' && sel.dir !== 'c2p', dirC: mode === 'conv' && sel.dir === 'c2p',
+          gableSel: mode === 'rect', gable: mode === 'rect' && sel.gables === 'two' };
+      },
+      lens(v, mode, extras) {
+        if (mode === 'rect') return (pos(v.len) && pos(v.wid)) ? [v.len, v.wid, v.len, v.wid] : null;
+        const P = window.CalcPlan; if (!P || !extras.plan) return null;
+        const g = P.geometry(extras.plan, { w: 1, depth: 1, above: 0 });
+        return g.valid ? g.edges.map((e) => e.len) : null;
+      },
+      draw(v, mode, box, view, extras) {
+        const V = window.CalcViz; if (!V) return false;
+        if (mode === 'conv') {
+          if (!pos(v.beamW) || !pos(v.beamH)) return false;
+          const W = v.beamW, H = v.beamH;
+          const pts = [[0, 0], [W, 0], [W, H], [0, H]];
+          const dims = [
+            { from: [0, 0], to: [W, 0], label: fmt(W) + ' мм', offset: 22 },
+            { from: [W, 0], to: [W, H], label: fmt(H) + ' мм', offset: 22 },
+          ];
+          hlDims(dims, view.focus, { beamW: 0, beamH: 1 });
+          const volOne = W / 1000 * (H / 1000) * (pos(v.beamL) ? v.beamL : 0);
+          V.shape(box, pts, dims, { center: fmt(volOne, 3) + ' м³', title: 'Сечение бруса', mini: view.mini,
+            caption: 'Брус ' + fmt(W) + ' × ' + fmt(H) + ' мм, длина ' + fmt(pos(v.beamL) ? v.beamL : 0) + ' м' });
+          return true;
+        }
+        if (!pos(v.hei) || !pos(v.beamW)) return false;
+        let verts = null;
+        if (mode === 'rect') { if (pos(v.len) && pos(v.wid)) verts = [[0, 0], [v.len, 0], [v.len, v.wid], [0, v.wid]]; }
+        else { const P = window.CalcPlan; if (P && extras.plan) { const g = P.geometry(extras.plan, { w: 1, depth: 1, above: 0 }); if (g.valid) verts = g.verts; } }
+        if (!verts) return false;
+        const R = window.CalcRoom;
+        const lens = verts.map((a, i) => { const b = verts[(i + 1) % verts.length]; return Math.hypot(b[0] - a[0], b[1] - a[1]); });
+        const m = R && extras.room ? R.measure(extras.room, lens, v.hei, this.finishes, 'wall') : null;
+        const t = v.beamW / 1000;
+        const prisms = [];
+        verts.forEach((a, i) => {
+          if (m && m.walls[i] && m.walls[i].finish !== 'wall') return;
+          const b = verts[(i + 1) % verts.length];
+          const len = lens[i], dx = (b[0] - a[0]) / len, dy = (b[1] - a[1]) / len;
+          const nx = -dy * t, ny = dx * t;
+          prisms.push({ poly: [a, b, [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]], z: 0, dz: v.hei });
+        });
+        if (!prisms.length) return false;
+        const dims = verts.length <= 8 ? verts.map((a, i) => { const b = verts[(i + 1) % verts.length]; return { from: [a[0], a[1], v.hei], to: [b[0], b[1], v.hei], label: (i + 1) + ': ' + fmt(lens[i]) + ' м', offset: -18 }; }) : [];
+        dims.push({ from: [verts[0][0], verts[0][1], 0], to: [verts[0][0], verts[0][1], v.hei], label: 'высота ' + fmt(v.hei) + ' м', offset: -28 });
+        hlDims(dims, view.focus, { len: '1:', wid: '2:', hei: 'высота' });
+        V.iso(box, prisms, dims, { yaw: view.yaw, pitch: view.pitch, zoom: view.zoom, mini: view.mini, ground: true, caption: 'Стены из бруса ' + fmt(v.beamW) + ' × ' + fmt(v.beamH || 0) + ' мм. Потяните, чтобы повернуть.' });
+        return true;
+      },
+      compute(v, mode, sel, extras) {
+        if (!pos(v.beamW) || !pos(v.beamH) || !pos(v.beamL)) return null;
+        const t = v.beamW / 1000, h = v.beamH / 1000, L = v.beamL;
+        const volOne = t * h * L;
+        const density = pos(v.density) ? v.density : 500;
+        const oneRow = ['Один брус ' + fmt(v.beamW) + ' × ' + fmt(v.beamH) + ' × ' + fmt(L) + ' м', fmt(volOne, 3) + ' м³, вес около ' + fmtInt(volOne * density) + ' кг'];
+        const inCube = ['В кубометре', fmt(1 / volOne, 1) + ' шт'];
+
+        if (mode === 'conv') {
+          if (sel.dir === 'c2p') {
+            if (!pos(v.cubes)) return null;
+            const pcs = Math.floor(v.cubes / volOne + 1e-9);
+            const rest = v.cubes - pcs * volOne;
+            const rows = [oneRow, inCube, ['Целыми брусьями', fmtInt(pcs) + ' шт = ' + fmt(pcs * volOne, 2) + ' м³' + (rest > 0.0005 ? '; остаток ' + fmt(rest, 2) + ' м³ до целого бруса не добирает' : '')]];
+            return { main: { label: fmt(v.cubes) + ' м³ — это', value: fmtInt(pcs) + ' ' + plural(pcs, 'брус', 'бруса', 'брусьев') + ' по ' + fmt(L) + ' м' }, rows,
+              cost: [{ label: 'Брус', amount: v.cubes, unit: 'м³', priceId: 'cube' }],
+              note: 'Брус продают кубами, но отпускают целыми штуками: продавец округлит кубатуру до целых брусьев. Вес посчитан по плотности из поля выше — по нему прикидывают, хватит ли машины.' };
+          }
+          if (!pos(v.pieces)) return null;
+          const cubes = v.pieces * volOne;
+          return { main: { label: fmtInt(v.pieces) + ' ' + plural(v.pieces, 'брус', 'бруса', 'брусьев') + ' — это', value: fmt(cubes, 2) + ' м³' }, rows: [oneRow, inCube],
+            cost: [{ label: 'Брус', amount: Math.round(cubes * 100) / 100, unit: 'м³', priceId: 'cube' }],
+            note: 'Цену за штуку продавцы называют от цены за куб: умножьте её на объём одного бруса. Вес посчитан по плотности из поля выше — по нему прикидывают, хватит ли машины.' };
+        }
+
+        const R = window.CalcRoom; const lens = this.lens(v, mode, extras);
+        if (mode === 'plan' && !lens && extras.plan) return { error: 'Контур дома пересекает сам себя — поправьте углы на плане.' };
+        if (!R || !extras.room || !lens || !pos(v.hei)) return null;
+        if (v.hei < h) return { error: 'Высота стены меньше одного венца (' + fmt(v.beamH) + ' мм). Проверьте высоту.', field: 'hei' };
+        const m = R.measure(extras.room, lens, v.hei, this.finishes, 'wall');
+        const walls = m.by.wall;
+        if (!walls.n) return { error: 'У всех стен выбрано «без стены» — отметьте на развёртке, какие стены ставим.' };
+        // Углы наружного контура не задваиваем — как в кладке
+        let verts = null;
+        if (mode === 'rect') verts = [[0, 0], [v.len, 0], [v.len, v.wid], [0, v.wid]];
+        else { const g = window.CalcPlan.geometry(extras.plan, { w: 1, depth: 1, above: 0 }); if (g.valid) verts = g.verts; }
+        let corners = 0;
+        if (verts && verts.length === m.walls.length) {
+          const n = verts.length;
+          const sgn = Math.sign(verts.reduce((s2, a, i) => { const b = verts[(i + 1) % n]; return s2 + a[0] * b[1] - b[0] * a[1]; }, 0));
+          for (let i = 0; i < n; i++) {
+            const prev = (i - 1 + n) % n;
+            if (m.walls[i].finish !== 'wall' || m.walls[prev].finish !== 'wall') continue;
+            const a = verts[prev], b = verts[i], c = verts[(i + 1) % n];
+            const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+            corners += Math.sign(cross) === sgn ? 1 : -1;
+          }
+        }
+        const areaWalls = Math.max(0, walls.area - corners * t * v.hei);
+        let gableA = 0;
+        if (mode === 'rect' && sel.gables === 'two' && pos(v.gableH)) [1, 3].forEach((i) => { if (m.walls[i] && m.walls[i].finish === 'wall') gableA += v.wid * v.gableH / 2; });
+        const innerLen = v.inner || 0;
+        const area = areaWalls + gableA + innerLen * v.hei;
+        const volume = area * t;
+        const rowsN = Math.ceil(v.hei / h - 1e-9);
+        const wasteK = 1 + (v.waste || 0) / 100;
+        const order = volume * wasteK;
+        const pieces = Math.ceil(order / volOne);
+        const rows = [
+          ['Стены', fmt(area) + ' м² × ' + fmt(t) + ' м = ' + fmt(volume, 2) + ' м³' + (corners ? ', углы не задвоены' : '')],
+          ['Венцов по высоте', fmtInt(rowsN) + ' (венец ' + fmt(v.beamH / 10) + ' см)'],
+          oneRow, inCube,
+          ['С запасом ' + fmt(v.waste || 0) + '%', fmt(order, 2) + ' м³'],
+          ['Вес', fmtInt(volume * density) + ' кг без запаса; везти с запасом — ' + fmtInt(order * density) + ' кг'],
+        ];
+        if (gableA > 0) rows.push(['Фронтоны', '2 × (' + fmt(v.wid) + ' × ' + fmt(v.gableH) + ' ÷ 2) = ' + fmt(gableA) + ' м², уже в стенах; брус у ската подрезают — запас лучше поднять до 10%']);
+        if (innerLen) rows.push(['Перегородки', fmt(innerLen) + ' м посчитаны тем же брусом — если они каркасные или тоньше, посчитайте их отдельно']);
+        m.walls.forEach((w) => rows.push(['Стена ' + (w.i + 1) + ' · ' + this.finishes[w.finish], fmt(w.net) + ' м²' + (w.count ? ' (проёмов ' + w.count + ')' : '')]));
+        return { main: { label: 'Нужно бруса ' + fmt(v.beamW) + ' × ' + fmt(v.beamH), value: fmtInt(pieces) + ' ' + plural(pieces, 'штука', 'штуки', 'штук') + ' по ' + fmt(L) + ' м · ' + fmt(order, 2) + ' м³' }, rows,
+          cost: [{ label: 'Брус', amount: Math.round(order * 100) / 100, unit: 'м³', priceId: 'cube' }],
+          note: 'Проёмы вычтены (' + fmt(m.openings) + ' м²). Брус продают кубами, но отпускают целыми штуками — заказ округлён вверх. У профилированного бруса рабочая высота венца на 1–1,5 см меньше сечения: венцов понадобится больше, уточните у производителя. Стены длиннее ' + fmt(L) + ' м собирают с перевязкой стыков в разбежку.' };
+      },
+    },
+
     /* --- Забор: по длине или по плану участка; типы забора и ворот --- */
     fence: {
       modeLabel: 'Как задаём забор',
@@ -5738,6 +5910,23 @@ const CALCS = {
       beltD: 'Диаметр арматуры армопояса. Обычно 10–12 мм.',
     },
     helpPics: ['len', 'wid', 'hei'],
+  });
+  Object.assign(CALCS.beam, {
+    help: {
+      len: 'Длина дома или бани по наружным стенам.',
+      wid: 'Ширина по наружным стенам.',
+      hei: 'Высота стен от первого венца до верхнего, без фронтонов.',
+      beamW: 'Ширина бруса — она же толщина стены. Первое число в размере: брус 100 × 150 ставят стеной 100 мм.',
+      beamH: 'Высота бруса — высота одного венца. Второе число в размере.',
+      beamL: 'Длина бруса на базе. Чаще всего 6 м; стены длиннее собирают из нескольких брусьев с перевязкой стыков.',
+      inner: 'Общая длина внутренних стен из бруса. Каркасные перегородки сюда не входят.',
+      waste: 'Запас на подрезку у проёмов, отбраковку и подгонку. Обычно 5%, с фронтонами — 10%.',
+      density: 'Сколько весит кубометр древесины. Сосна естественной влажности — около 500 кг/м³, камерной сушки — 450.',
+      gableH: 'Высота фронтона от верха стены до конька.',
+      pieces: 'Сколько брусьев покупаете или насчитали.',
+      cubes: 'Сколько кубометров в счёте или в машине.',
+    },
+    helpPics: ['len', 'wid', 'hei', 'beamW', 'beamH'],
   });
   Object.assign(CALCS.bulk, {
     help: {
