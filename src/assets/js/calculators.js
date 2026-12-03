@@ -4356,6 +4356,280 @@ const CALCS = {
       },
     },
 
+    /* --- Затирка швов плитки: расход по формату плитки, толщине и ширине шва --- */
+    grout: {
+      modeLabel: 'Площадь облицовки',
+      modes: [
+        { id: 'area', label: 'Знаю площадь', fields: [
+          { id: 'area', label: 'Площадь облицовки', unit: 'м² (пол и стены вместе)', value: '5' },
+        ] },
+      ],
+      common: [
+        { id: 'tileL', label: 'Длина плитки', unit: 'см', value: '60' },
+        { id: 'tileW', label: 'Ширина плитки', unit: 'см', value: '30' },
+        { id: 'tileT', label: 'Толщина плитки', unit: 'мм', value: '10' },
+        { id: 'joint', label: 'Ширина шва', unit: 'мм', value: '2' },
+        { id: 'reserve', label: 'Запас', unit: '%, на потери при замесе и нанесении', value: '10' },
+        { id: 'density', label: 'Плотность смеси', unit: 'кг/л — написана на упаковке', value: '1.6' },
+        { id: 'pack', label: 'Упаковка', unit: 'кг', value: '5' },
+      ],
+      selects: [
+        { id: 'mix', label: 'Затирка', default: 'cement', choices: [
+          { id: 'cement', label: 'Цементная', hint: 'обычная: швы 1–8 мм, фасовка 2–5 кг, излишки смываются водой' },
+          { id: 'epoxy', label: 'Эпоксидная', hint: 'не темнеет и не плесневеет: ванная, кухня, бассейн; комплект 2–3 кг, работать быстро', sets: { density: '1.65', pack: '2.5' } },
+        ] },
+      ],
+      prices: [{ id: 'pack', label: 'Цена упаковки', unit: '₽' }],
+      compute(v, mode, sel) {
+        if (!pos(v.area) || !pos(v.tileL) || !pos(v.tileW) || !pos(v.tileT) || !pos(v.joint) || !pos(v.density)) return null;
+        if (v.joint < 1.5) return { error: 'Шов уже 1,5 мм затирка не заполняет: она не проникает вглубь и трескается. Сделайте шов 1,5–2 мм.', field: 'joint' };
+        if (v.joint > 10) return { error: 'Шов шире 10 мм затиркой не заполняют — она даст усадку и трещины. Такие швы заделывают плиточным клеем или герметиком.', field: 'joint' };
+        const L = v.tileL * 10, W = v.tileW * 10; // мм
+        const jointLen = (L + W) / (L * W) * 1000; // м швов на 1 м²
+        const perM2 = jointLen / 1000 * v.tileT * v.joint * v.density;
+        const res = v.reserve == null ? 10 : Math.max(0, v.reserve);
+        const kg = perM2 * v.area, total = kg * (1 + res / 100);
+        const packs = pos(v.pack) ? Math.ceil(total / v.pack) : null;
+        const rows = [
+          ['Швов на 1 м²', fmt(jointLen) + ' м при шве ' + fmt(v.joint) + ' мм'],
+          ['Расход на 1 м²', fmt(perM2) + ' кг'],
+          ['На ' + fmt(v.area) + ' м²', fmt(kg) + ' кг без запаса'],
+          ['С запасом ' + fmt(res) + '%', fmt(total) + ' кг'],
+        ];
+        let main;
+        const cost = [];
+        if (packs != null) {
+          rows.push(['Упаковок по ' + fmt(v.pack) + ' кг', fmtInt(packs) + ' шт']);
+          main = fmtInt(packs) + ' ' + plural(packs, 'упаковка', 'упаковки', 'упаковок') + ' по ' + fmt(v.pack) + ' кг';
+          cost.push({ label: 'Затирка', amount: packs, unit: plural(packs, 'упаковка', 'упаковки', 'упаковок'), priceId: 'pack' });
+        } else main = fmt(total) + ' кг затирки';
+        const note = 'Плотность смеси написана на упаковке: у цементной это обычно 1,55–1,7 кг/л. Чем мельче плитка, тем больше швов на квадратный метр и тем выше расход. '
+          + (sel.mix === 'epoxy'
+            ? 'Эпоксидную разводят весь комплект сразу и затирают за 30–40 минут, пока она не начала твердеть. Излишки снимают сразу: засохшую с плитки убирают только механически.'
+            : 'Цементную затирают через сутки после укладки плитки: швы прочистить и смочить, излишки снять влажной губкой через 15–20 минут.');
+        return { main: { label: 'Купить затирки', value: main }, rows, note, cost };
+      },
+    },
+
+
+    /* --- Сечение кабеля: подбор по мощности или проверка своего сечения (таблицы ПУЭ) --- */
+    cable: {
+      // Допустимые токи, А, и рекомендуемый автомат: [сечение мм², ток открыто, ток в стене/трубе,
+      // автомат открыто, автомат в стене] — усреднённые таблицы ПУЭ для ПВХ-кабелей
+      table: {
+        cu: { name: 'медь', rho: 0.0175, rows: [[1.5, 19, 15, 16, 10], [2.5, 25, 21, 20, 16], [4, 38, 27, 32, 25], [6, 50, 34, 40, 32], [10, 70, 50, 50, 50], [16, 90, 60, 63, 50], [25, 115, 80, 63, 63]] },
+        al: { name: 'алюминий', rho: 0.03, rows: [[2.5, 20, 16, 16, 16], [4, 28, 21, 25, 20], [6, 36, 26, 32, 25], [10, 50, 38, 40, 32], [16, 65, 45, 50, 40], [25, 95, 65, 63, 50]] },
+      },
+      // Чем обычно нагружают линию — для подсказки «что влезет»
+      loads: [['свет в доме', 1], ['скважинный насос', 1.5], ['бойлер', 2], ['стиральная машина', 2.5], ['розетки комнаты', 3.5], ['духовка', 3.5], ['индукционная плита', 7]],
+      modeLabel: 'Что делаем',
+      modes: [
+        { id: 'pick', label: 'Подобрать сечение', fields: [
+          { id: 'power', label: 'Мощность нагрузки', unit: 'кВт', value: '3.5' },
+          { id: 'lineLen', label: 'Длина линии', unit: 'м, от щита до нагрузки', value: '20' },
+        ], presets: [
+          { label: 'Нагрузка', fieldId: 'power', unit: 'кВт', items: [['Свет в доме', '1'], ['Розетки комнаты', '3.5'], ['Стиральная машина', '2.5'], ['Бойлер', '2'], ['Духовка', '3.5'], ['Индукционная плита', '7'], ['Дом целиком', '15']] },
+          { label: 'Линия', fieldId: 'lineLen', unit: 'м', items: [['Короткая', '10'], ['Обычная', '25'], ['Гараж, баня', '50']] },
+        ] },
+        { id: 'check', label: 'Проверить своё сечение', fields: [
+          { id: 'section', label: 'Сечение жилы', unit: 'мм²', value: '2.5' },
+        ], presets: [
+          { label: 'Сечение', fieldId: 'section', unit: 'мм²', items: [['1.5', '1.5'], ['2.5', '2.5'], ['4', '4'], ['6', '6'], ['10', '10'], ['16', '16']] },
+        ] },
+      ],
+      selects: [
+        { id: 'net', label: 'Сеть', default: 'u220', choices: [
+          { id: 'u220', label: '220 В', hint: 'одна фаза: квартиры и большинство домов' },
+          { id: 'u380', label: '380 В', hint: 'три фазы: мощная нагрузка, плиты, станки' },
+        ] },
+        { id: 'core', label: 'Жила', default: 'cu', choices: [
+          { id: 'cu', label: 'Медь', hint: 'стандарт: держит больше тока, гнётся, не греется на скрутках' },
+          { id: 'al', label: 'Алюминий', hint: 'дешевле, но при том же сечении держит меньше; тоньше 2,5 мм² не бывает' },
+        ] },
+        { id: 'lay', label: 'Прокладка', default: 'pipe', choices: [
+          { id: 'pipe', label: 'В стене, трубе, штробе', hint: 'скрытая: тепло уходит хуже, допустимый ток ниже' },
+          { id: 'open', label: 'Открыто', hint: 'по стене, в лотке, на воздухе' },
+        ] },
+      ],
+      compute(v, mode, sel) {
+        const T = this.table[sel.core], open = sel.lay === 'open';
+        const ampIdx = open ? 1 : 2, brkIdx = open ? 3 : 4;
+        const u380 = sel.net === 'u380';
+        const U = u380 ? 380 : 220;
+        const KI = u380 ? 1.732 : 1;   // трёхфазная: ток делится на √3·U
+        const KU = u380 ? 1.732 : 2;   // падение: однофазная линия — туда и обратно (2·L)
+        const dU = (s, amps, len) => KU * amps * len * T.rho / s / U * 100;
+
+        if (mode === 'check') {
+          if (!pos(v.section)) return null;
+          if (sel.core === 'al' && v.section < 2.5) return { error: 'Алюминий тоньше 2,5 мм² для проводки не выпускают. Возьмите медь 1,5 мм² или алюминий от 2,5 мм².', field: 'section' };
+          const row = T.rows.find((r) => Math.abs(r[0] - v.section) < 0.01);
+          if (!row) return { error: 'Стандартные сечения: ' + T.rows.map((r) => fmt(r[0])).join(' / ') + ' мм². Такого, как у вас, в продаже нет — проверьте маркировку кабеля.', field: 'section' };
+          const amp = row[ampIdx], brk = row[brkIdx];
+          const pmax = brk * U * KI / 1000;
+          const fits = this.loads.filter(([, kw]) => kw <= pmax).map(([nm]) => nm);
+          const rows = [
+            ['Допустимый ток', fmtInt(amp) + ' А (' + (open ? 'открытая прокладка' : 'в стене или трубе') + ')'],
+            ['Автомат защиты', brk + ' А — не больше допустимого тока кабеля'],
+            ['Максимум нагрузки', '≈ ' + fmt(pmax) + ' кВт при ' + U + ' В' + (u380 ? ' (нагрузка разложена по фазам)' : '')],
+          ];
+          if (fits.length) rows.push(['Что влезает', fits.join(', ')]);
+          return {
+            main: { label: 'Сечение ' + fmt(row[0]) + ' мм² ' + T.name + ' потянет', value: 'до ' + fmt(pmax) + ' кВт, автомат ' + brk + ' А' },
+            rows,
+            note: 'Токи — по таблицам ПУЭ для кабелей с ПВХ-изоляцией, ориентировочно. Автомат защищает кабель от перегрева: если поставить номинал больше допустимого тока, кабель будет греться раньше, чем сработает защита. Итоговую схему щита на объекте подбирает электрик.',
+          };
+        }
+
+        if (!pos(v.power)) return null;
+        const I = v.power * 1000 / (U * KI);
+        const len = pos(v.lineLen) ? v.lineLen : 0;
+        let byAmp = null, chosen = null;
+        for (const r of T.rows) {
+          if (r[brkIdx] < I) continue;
+          if (byAmp == null) byAmp = { s: r[0], brk: r[brkIdx], amp: r[ampIdx] };
+          if (dU(r[0], I, len) <= 5) { chosen = { s: r[0], brk: r[brkIdx], amp: r[ampIdx] }; break; }
+        }
+        if (!byAmp) return { error: 'Больше ~14 кВт в одну линию не заводят: кабели толще 25 мм² и автоматы больше 63 А в быту не применяют. Разделите нагрузку на несколько линий или берите 380 В.', field: 'power' };
+        if (!chosen) return { error: 'На ' + fmtInt(len) + ' м даже кабель ' + fmt(T.rows[T.rows.length - 1][0]) + ' мм² даст просадку больше 5%. Линию такой длины считают с электриком: возможно, нужен щит ближе к нагрузке.', field: 'lineLen' };
+
+        const d = dU(chosen.s, I, len);
+        const rows = [
+          ['Ток нагрузки', fmt(I) + ' А при ' + U + ' В'],
+          ['Допустимый ток кабеля', fmtInt(chosen.amp) + ' А (' + (open ? 'открытая прокладка' : 'в стене или трубе') + ')'],
+          ['Автомат защиты', chosen.brk + ' А'],
+          ['Падение напряжения', fmt(d, 1) + ' % на ' + fmtInt(len) + ' м (норма до 5%)'],
+        ];
+        if (chosen.s !== byAmp.s) rows.push(['Почему не тоньше', fmt(byAmp.s) + ' мм² хватило бы по току, но на такой длине напряжение просядет больше 5%']);
+        return {
+          main: { label: 'Кабель и автомат', value: fmt(chosen.s) + ' мм² ' + T.name + ', автомат ' + chosen.brk + ' А' },
+          rows,
+          note: 'Токи — по таблицам ПУЭ для кабелей с ПВХ-изоляцией, ориентировочно. Сечение выбрано сразу по трём правилам: кабель держит ток нагрузки, автомат защищает кабель, падение напряжения не больше 5%. Расчёт прикидочный — итоговую схему щита и сечения на объекте подбирает электрик.',
+        };
+      },
+    },
+
+
+    /* --- Арматура: ленточный фундамент, плита с сеткой, пересчёт метры ↔ тонны --- */
+    rebar: {
+      // Вес погонного метра по ГОСТ 5781 (А400/А500)
+      weight: { 6: 0.222, 8: 0.395, 10: 0.617, 12: 0.888, 14: 1.21, 16: 1.58, 18: 2.0, 20: 2.47, 25: 3.85 },
+      ROD: 11.7, // мерная длина прутка на базах
+      modeLabel: 'Что армируем',
+      modes: [
+        { id: 'tape', label: 'Ленточный фундамент', fields: [
+          { id: 'len', label: 'Длина ленты', unit: 'м, вся: периметр и перегородки', value: '30' },
+          { id: 'tapeW', label: 'Ширина ленты', unit: 'см', value: '40' },
+          { id: 'tapeH', label: 'Высота ленты', unit: 'см', value: '60' },
+          { id: 'dLong', label: 'Продольная арматура', unit: 'мм', value: '12' },
+          { id: 'dTrans', label: 'Поперечная (перемычки)', unit: 'мм', value: '8' },
+          { id: 'stepT', label: 'Шаг перемычек', unit: 'см', value: '40' },
+        ], presets: [
+          { label: 'Продольная', fieldId: 'dLong', unit: 'мм', items: [['10', '10'], ['12', '12'], ['14', '14']] },
+          { label: 'Перемычки', fieldId: 'dTrans', unit: 'мм', items: [['6', '6'], ['8', '8'], ['10', '10']] },
+          { label: 'Шаг', fieldId: 'stepT', unit: 'см', items: [['Частый', '30'], ['Обычный', '40'], ['Редкий', '50']] },
+        ] },
+        { id: 'slab', label: 'Плита или стяжка с сеткой', fields: [
+          { id: 'area', label: 'Площадь', unit: 'м²', value: '50' },
+          { id: 'dSlab', label: 'Диаметр арматуры', unit: 'мм', value: '10' },
+          { id: 'stepS', label: 'Шаг сетки', unit: 'см', value: '20' },
+        ], presets: [
+          { label: 'Диаметр', fieldId: 'dSlab', unit: 'мм', items: [['8', '8'], ['10', '10'], ['12', '12']] },
+          { label: 'Шаг сетки', fieldId: 'stepS', unit: 'см', items: [['Частый', '15'], ['Обычный', '20']] },
+        ] },
+        { id: 'conv', label: 'Метры ↔ тонны', fields: [
+          { id: 'dConv', label: 'Диаметр арматуры', unit: 'мм', value: '12' },
+          { id: 'meters', label: 'Длина', unit: 'м', value: '100' },
+        ], presets: [
+          { label: 'Диаметр', fieldId: 'dConv', unit: 'мм', items: [['8', '8'], ['10', '10'], ['12', '12'], ['14', '14'], ['16', '16']] },
+        ] },
+      ],
+      selects: [
+        { id: 'belt', label: 'Пояса', default: '2', group: 'tape', choices: [
+          { id: '2', label: '2 + 2 прутка', hint: 'нижний и верхний пояс по 2 прутка — лёгкие дома' },
+          { id: '3', label: '3 + 3 прутка', hint: 'широкая лента или тяжёлый дом' },
+        ] },
+        { id: 'layers', label: 'Сетка', default: '1', group: 'slab', choices: [
+          { id: '1', label: 'Один слой', hint: 'стяжка, плита под дорожку' },
+          { id: '2', label: 'Два слоя', hint: 'несущая плита: нижний и верхний' },
+        ] },
+      ],
+      prices: [
+        { id: 'ton', label: 'Цена арматуры', unit: '₽ за тонну' },
+        { id: 'wire', label: 'Цена проволоки', unit: '₽ за кг', group: 'wireP' },
+      ],
+      groups(v, mode) { return { tape: mode === 'tape', slab: mode === 'slab', wireP: mode !== 'conv' }; },
+      compute(v, mode, sel) {
+        const W = this.weight, ROD = this.ROD;
+        const lookup = (d) => { const k = Object.keys(W).find((k) => Math.abs(+k - d) < 0.01); return k ? W[k] : null; };
+        const dErr = (f) => ({ error: 'Стандартные диаметры: ' + Object.keys(W).join(' / ') + ' мм. Такого, как у вас, в продаже нет — проверьте цифру.', field: f });
+        const wireOf = (kg) => kg / 1000 * 3;
+        const costOf = (kg, wire) => {
+          const c = [{ label: 'Арматура', amount: Math.round(kg) / 1000, unit: 'т', priceId: 'ton' }];
+          if (wire) c.push({ label: 'Проволока', amount: Math.ceil(wire * 10) / 10, unit: 'кг', priceId: 'wire' });
+          return c;
+        };
+        const NOTE = 'Вес метра — по ГОСТ 5781. Вязальная проволока — примерно 3 кг на тонну арматуры. ';
+
+        if (mode === 'conv') {
+          if (!pos(v.dConv) || !pos(v.meters)) return null;
+          const w = lookup(v.dConv); if (!w) return dErr('dConv');
+          const kg = v.meters * w, rods = Math.ceil(v.meters / ROD);
+          return {
+            main: { label: fmtInt(v.meters) + ' м арматуры Ø' + fmt(v.dConv), value: '≈ ' + fmtInt(kg) + ' кг' },
+            rows: [
+              ['Вес погонного метра', fmt(w, 3) + ' кг'],
+              ['Прутков по ' + fmt(ROD) + ' м', fmtInt(rods) + ' шт (вес одного ' + fmt(ROD * w, 1) + ' кг)'],
+              ['Метров в тонне', fmtInt(1000 / w) + ' м'],
+            ],
+            note: NOTE + 'Базы продают арматуру тоннами или прутками — так удобно сверять счёт.',
+            cost: costOf(kg, 0),
+          };
+        }
+
+        if (mode === 'tape') {
+          if (!pos(v.len) || !pos(v.tapeW) || !pos(v.tapeH) || !pos(v.dLong) || !pos(v.dTrans) || !pos(v.stepT)) return null;
+          const wL = lookup(v.dLong); if (!wL) return dErr('dLong');
+          const wT = lookup(v.dTrans); if (!wT) return dErr('dTrans');
+          const threads = 2 * (sel.belt === '3' ? 3 : 2);
+          const joints = Math.max(0, Math.ceil(v.len / ROD - 1e-9) - 1);
+          const longM = threads * (v.len + joints * 0.5);
+          const clamps = Math.ceil(v.len / (v.stepT / 100)) + 1;
+          const clampLen = 2 * (v.tapeW + v.tapeH) / 100;
+          const clampM = clamps * clampLen;
+          const longKg = longM * wL, clampKg = clampM * wT, kg = longKg + clampKg, wire = wireOf(kg);
+          const rodsL = Math.ceil(longM / ROD), rodsT = Math.ceil(clampM / ROD);
+          return {
+            main: { label: 'Арматуры на ленту', value: '≈ ' + fmtInt(kg) + ' кг: ' + rodsL + ' прутов Ø' + fmt(v.dLong) + ' + ' + rodsT + ' прутов Ø' + fmt(v.dTrans) },
+            rows: [
+              ['Продольная Ø' + fmt(v.dLong), fmtInt(longM) + ' м (' + threads + ' ' + plural(threads, 'нитка', 'нитки', 'ниток') + ' по ' + fmt(v.len) + ' м + нахлёсты) ≈ ' + fmtInt(longKg) + ' кг'],
+              ['Перемычки Ø' + fmt(v.dTrans), fmtInt(clamps) + ' шт по ' + fmt(clampLen) + ' м = ' + fmtInt(clampM) + ' м ≈ ' + fmtInt(clampKg) + ' кг'],
+              ['Вязальная проволока', '≈ ' + fmt(wire) + ' кг'],
+            ],
+            note: NOTE + 'Нахлёст при стыковке прутов — 50 см. Длина перемычки посчитана по контуру ленты: защитный слой бетона и загибы крюков примерно компенсируют друг друга. Сколько арматуры класть — это конструктивный расчёт под дом и грунт: схему 2+2 Ø12 берут для лёгких домов, точное сечение подбирает инженер.',
+            cost: costOf(kg, wire),
+          };
+        }
+
+        if (!pos(v.area) || !pos(v.dSlab) || !pos(v.stepS)) return null;
+        const w = lookup(v.dSlab); if (!w) return dErr('dSlab');
+        const layers = sel.layers === '2' ? 2 : 1;
+        const perLayer = 2 * v.area / (v.stepS / 100);
+        const meters = perLayer * layers * 1.1;
+        const kg = meters * w, wire = wireOf(kg), rods = Math.ceil(meters / ROD);
+        return {
+          main: { label: 'Арматуры на плиту', value: '≈ ' + fmtInt(kg) + ' кг: ' + rods + ' ' + plural(rods, 'пруток', 'прутка', 'прутков') + ' Ø' + fmt(v.dSlab) },
+          rows: [
+            ['Сетка', fmtInt(perLayer) + ' м на слой (' + layers + ' ' + plural(layers, 'слой', 'слоя', 'слоёв') + ', шаг ' + fmt(v.stepS) + ' см)'],
+            ['С нахлёстами +10%', fmtInt(meters) + ' м ≈ ' + fmtInt(kg) + ' кг'],
+            ['Вязальная проволока', '≈ ' + fmt(wire) + ' кг'],
+          ],
+          note: NOTE + (layers === 2 ? 'Второй слой держат на подставках-«стульчиках» — их тоже заложите в закупку. ' : '') + 'Сетку кладут на подставки так, чтобы защитный слой бетона был 3–5 см со всех сторон.',
+          cost: costOf(kg, wire),
+        };
+      },
+    },
+
 
     /* --- Гипсокартон: листы, профиль, подвесы и расходники --- */
     drywall: {
@@ -4985,6 +5259,12 @@ const CALCS = {
     { label: 'Планка', unit: 'см', group: 'lvt', items: sizes(LVT_SIZES, 'lvtL', 'lvtW') },
   ]);
   addPresets(CALCS.room, [PAINT_CANS('paint')]);
+  addPresets(CALCS.grout, [
+    { label: 'Формат плитки', unit: 'см', items: sizes(TILE_SIZES, 'tileL', 'tileW') },
+    { label: 'Толщина', fieldId: 'tileT', unit: 'мм', items: [['Мозаика', '6'], ['Тонкий керамогранит', '9'], ['Обычная', '10'], ['Толстая', '12']] },
+    { label: 'Шов', fieldId: 'joint', unit: 'мм', items: [['Мелкий формат', '1.5'], ['Обычный', '2'], ['Крупный формат', '3'], ['Пол, тёплый пол', '5']] },
+    { label: 'Упаковка', fieldId: 'pack', unit: 'кг', items: [['Малая', '2'], ['Обычная', '5']] },
+  ]);
   (CALCS.room.presets.find((p) => p.fieldId === 'rollL') || { items: [] }).items.splice(1, 0, ['Средний', '15']);
   addPresets(CALCS.facade, [
     { label: 'Мешок штукатурки', fieldId: 'plasterBag', unit: 'кг', group: 'plaster', items: [['Обычный', '25'], ['Большой', '30']] },
