@@ -4356,6 +4356,135 @@ const CALCS = {
       },
     },
 
+    /* --- Наливной пол: один слой или пирог «база + финиш» по неровному основанию --- */
+    selflevel: {
+      modeLabel: 'Помещение',
+      modes: [
+        { id: 'rect', label: 'Прямоугольная комната', fields: [
+          { id: 'len', label: 'Длина комнаты', unit: 'м', value: '5' },
+          { id: 'wid', label: 'Ширина комнаты', unit: 'м', value: '4' },
+        ] },
+        { id: 'plan', label: 'Свой план (ниши, выступы)', plan: { simple: true, presetsKey: 'ROOM_PRESETS' }, fields: [] },
+        { id: 'custom', label: 'Своя площадь', fields: [
+          { id: 'area', label: 'Площадь пола', unit: 'м²', value: '20' },
+        ] },
+      ],
+      common: [
+        { id: 'thick', label: 'Слой наливного пола', unit: 'мм', value: '5' },
+        { id: 'rate', label: 'Расход смеси', unit: 'кг/м² на 1 мм слоя', value: '1.5' },
+        { id: 'bag', label: 'Мешок смеси', unit: 'кг', value: '20' },
+        { id: 'baseThick', label: 'Слой базовой смеси', unit: 'мм', value: '20', group: 'pie' },
+        { id: 'baseRate', label: 'Расход базовой смеси', unit: 'кг/м² на 1 мм слоя', value: '1.7', group: 'pie' },
+        { id: 'baseBag', label: 'Мешок базовой смеси', unit: 'кг', value: '25', group: 'pie' },
+        { id: 'reserve', label: 'Запас', unit: '%, на замесы и перепады основания', value: '5' },
+        { id: 'primerRate', label: 'Грунтовка', unit: 'л/м² за один слой', value: '0.15' },
+        { id: 'primerLayers', label: 'Слоёв грунтовки', unit: 'шт', value: '1', int: true, max: 3, maxText: 'Больше трёх слоёв грунтовки не наносят: плёнка не даст сцеплению.' },
+        { id: 'primerCan', label: 'Канистра грунтовки', unit: 'л', value: '10' },
+        { id: 'damperRoll', label: 'Демпферная лента в рулоне', unit: 'м, 0 = не считать', value: '50', group: 'damperField' },
+        { id: 'water', label: 'Вода на мешок', unit: 'л, написано на мешке', value: '5' },
+      ],
+      selects: [
+        { id: 'pie', label: 'Что делаем', default: 'one', choices: [
+          { id: 'one', label: 'Только наливной пол', hint: 'один слой по ровному основанию, обычно 3–10 мм', sets: { thick: '5', primerLayers: '1' } },
+          { id: 'two', label: 'Пирог: база + финиш', hint: 'по неровному полу: сначала грубый слой, сверху тонкий финишный', sets: { thick: '3', primerLayers: '2' } },
+        ] },
+      ],
+      presets: [
+        { label: 'Слой', fieldId: 'thick', unit: 'мм', items: [['Финишный', '3'], ['Обычный', '5'], ['Толстый', '10']] },
+        { label: 'База', fieldId: 'baseThick', unit: 'мм', group: 'pie', items: [['Тонкая', '10'], ['Обычная', '20'], ['Толстая', '30']] },
+      ],
+      prices: [
+        { id: 'bag', label: 'Цена смеси', unit: '₽ за мешок' },
+        { id: 'baseBag', label: 'Цена базовой смеси', unit: '₽ за мешок', group: 'pie' },
+        { id: 'primer', label: 'Цена грунтовки', unit: '₽ за канистру' },
+        { id: 'damper', label: 'Цена демпферной ленты', unit: '₽ за рулон', group: 'damper' },
+      ],
+      groups(v, mode, extras, sel) {
+        // Демпферная лента идёт по периметру — в «своей площади» его нет, поле и цену прячем
+        const dmp = mode !== 'custom';
+        return { pie: sel.pie === 'two', damperField: dmp, damper: dmp && pos(v.damperRoll) };
+      },
+      shape(v, mode, extras) {
+        if (mode === 'rect') return (pos(v.len) && pos(v.wid)) ? { area: v.len * v.wid, per: 2 * (v.len + v.wid), pts: [[0, 0], [v.len, 0], [v.len, v.wid], [0, v.wid]] } : null;
+        if (mode === 'custom') return pos(v.area) ? { area: v.area, per: null, pts: null } : null;
+        const P = window.CalcPlan; if (!P || !extras.plan) return null;
+        const g = P.geometry(extras.plan, { w: 1, depth: 1, above: 0 });
+        return g.valid ? { area: g.outerArea, per: g.perimeter, pts: g.verts } : null;
+      },
+      draw(v, mode, box, view, extras) {
+        const V = window.CalcViz; const sh = this.shape(v, mode, extras);
+        if (!V || !sh || !sh.pts) return false;
+        const dims = mode === 'rect'
+          ? [{ from: [0, 0], to: [v.len, 0], label: fmt(v.len) + ' м', offset: 22 }, { from: [v.len, 0], to: [v.len, v.wid], label: fmt(v.wid) + ' м', offset: 22 }]
+          : sh.pts.map((a, i) => { const b = sh.pts[(i + 1) % sh.pts.length]; return { from: a, to: b, label: fmt(Math.hypot(b[0] - a[0], b[1] - a[1])) + ' м', offset: 20 }; });
+        hlDims(dims, view.focus, mode === 'rect' ? { len: 0, wid: 1 } : null);
+        const pie = view.sel && view.sel.pie === 'two';
+        V.shape(box, sh.pts, dims, { center: fmt(sh.area) + ' м²', title: 'Наливной пол', mini: view.mini,
+          caption: 'Площадь ' + fmt(sh.area) + ' м²' + (sh.per ? ', периметр ' + fmt(sh.per) + ' м' : '') + (pie ? ', пирог: база ' + fmt(v.baseThick || 0) + ' мм + финиш ' + fmt(v.thick) + ' мм' : ', слой ' + fmt(v.thick) + ' мм') });
+        return true;
+      },
+      compute(v, mode, sel, extras) {
+        const res = v.reserve == null ? 5 : Math.max(0, v.reserve), RK = 1 + res / 100;
+        const sh = this.shape(v, mode, extras);
+        if (mode === 'plan' && !sh && extras.plan) return { error: 'Контур помещения пересекает сам себя — поправьте углы на плане.' };
+        if (!sh || !pos(v.thick) || !pos(v.rate)) return null;
+        if (v.thick > 30) return { error: 'Наливной пол толще 30 мм не льют: это дорого, и слой трескается. Такой перепад закрывают стяжкой — есть калькулятор стяжки.', field: 'thick' };
+        if (v.thick < 1) return { error: 'Слой тоньше 1 мм не бывает: даже финишный наливной пол льют от 1–2 мм.', field: 'thick' };
+        const pie = sel.pie === 'two';
+        if (pie) {
+          if (!pos(v.baseThick) || !pos(v.baseRate)) return null;
+          if (v.baseThick < 10) return { error: 'Базовый слой тоньше 10 мм не имеет смысла: столько закроет и один финишный. Вернитесь к режиму «Только наливной пол» или увеличьте слой.', field: 'baseThick' };
+          if (v.baseThick > 30) return { error: 'Грубую смесь толще 30 мм льют редко: дорого и тяжело для перекрытия. Большой перепад дешевле закрыть стяжкой.', field: 'baseThick' };
+        }
+
+        const area = sh.area;
+        const rows = [['Площадь', fmt(area) + ' м²']];
+        const cost = [], mains = [];
+        let bagsTotal = 0, weight = 0;
+        const layers = pie
+          ? [['Базовый слой', v.baseThick, v.baseRate, v.baseBag, 'baseBag', ' базовой'], ['Финишный слой', v.thick, v.rate, v.bag, 'bag', ' финишной']]
+          : [['Наливной пол', v.thick, v.rate, v.bag, 'bag', '']];
+        for (const [nm, t, r, bagKg, priceId, kind] of layers) {
+          const perM2 = r * t, kg = area * perM2;
+          weight += perM2;
+          rows.push([nm + ' ' + fmt(t) + ' мм', fmt(perM2) + ' кг/м² · ' + fmtInt(kg) + ' кг без запаса']);
+          const bags = pos(bagKg) ? Math.ceil(kg * RK / bagKg) : null;
+          if (bags != null) {
+            rows.push(['Мешков' + kind + ' по ' + fmt(bagKg) + ' кг', fmtInt(bags) + ' шт (запас ' + fmt(res) + '%)']);
+            mains.push(fmtInt(bags) + ' ' + plural(bags, 'мешок', 'мешка', 'мешков') + kind);
+            cost.push({ label: 'Смесь' + kind, amount: bags, unit: plural(bags, 'мешок', 'мешка', 'мешков'), priceId });
+            bagsTotal += bags;
+          } else mains.push(fmtInt(kg * RK) + ' кг' + kind);
+        }
+
+        if (pos(v.water) && bagsTotal) rows.push(['Вода на замесы', fmtInt(bagsTotal * v.water) + ' л (по ' + fmt(v.water) + ' л на мешок)']);
+        if (bagsTotal) rows.push(['Замесов', fmtInt(bagsTotal) + ' по одному мешку: каждый разливают за 30–40 минут, пока смесь живая']);
+
+        if (pos(v.primerRate)) {
+          const pl = Math.max(1, v.primerLayers || 1);
+          const liters = area * v.primerRate * pl;
+          const cans = pos(v.primerCan) ? Math.ceil(liters / v.primerCan) : null;
+          rows.push(['Грунтовка', fmt(liters) + ' л' + (pl > 1 ? ' (' + fmtInt(pl) + ' слоя по ' + fmt(area * v.primerRate) + ' л)' : '') + (cans != null ? ' → ' + fmtInt(cans) + ' ' + plural(cans, 'канистра', 'канистры', 'канистр') + ' по ' + fmt(v.primerCan) + ' л' : '')]);
+          if (cans != null) cost.push({ label: 'Грунтовка', amount: cans, unit: plural(cans, 'канистра', 'канистры', 'канистр'), priceId: 'primer' });
+        }
+        if (sh.per && pos(v.damperRoll)) {
+          const rolls = Math.ceil(sh.per / v.damperRoll);
+          rows.push(['Демпферная лента', fmt(sh.per) + ' м по периметру → ' + fmtInt(rolls) + ' ' + plural(rolls, 'рулон', 'рулона', 'рулонов')]);
+          cost.push({ label: 'Демпферная лента', amount: rolls, unit: plural(rolls, 'рулон', 'рулона', 'рулонов'), priceId: 'damper' });
+        }
+        rows.push(['Вес на перекрытие', fmtInt(weight) + ' кг/м² (всего ' + fmtInt(weight * area) + ' кг)']);
+
+        let note = 'Перед наливным полом основание грунтуют: без грунтовки смесь отслаивается и трескается. ';
+        note += 'Каждый замес живёт 30–40 минут: замешивайте по мешку и разливайте сразу, разравнивая игольчатым валиком. ';
+        if (bagsTotal > 4) note += 'Мешков много — на такой площади удобнее вдвоём: один мешает, второй разливает. ';
+        note += pie
+          ? 'Финишный слой льют на базу, когда та наберёт прочность: ходить по базе можно через сутки, лить финиш — обычно через 1–3 суток (срок на мешке базовой смеси). По финишу ходят через 4–6 часов, покрытие кладут по сроку с мешка.'
+          : 'По наливному полу ходят через 4–6 часов. Когда класть покрытие — написано на мешке: обычно от 3 суток под плитку до 1–2 недель под ламинат и линолеум.';
+
+        return { main: { label: pie ? 'Нужно на пирог' : 'Нужно на наливной пол', value: mains.join(' + ') }, rows, note, cost };
+      },
+    },
+
     /* --- Затирка швов плитки: расход по формату плитки, толщине и ширине шва --- */
     grout: {
       modeLabel: 'Площадь облицовки',
@@ -5280,6 +5409,10 @@ const CALCS = {
     { label: 'Мешок цемента', fieldId: 'cemBag', unit: 'кг', group: 'cps', items: [['Маленький', '25'], ['Обычный', '50']] },
     { label: 'Мешок наливного пола', fieldId: 'selfBag', unit: 'кг', group: 'self', items: [['Обычный', '20'], ['Большой', '25']] },
   ]);
+  addPresets(CALCS.selflevel, [
+    { label: 'Мешок смеси', fieldId: 'bag', unit: 'кг', items: [['Обычный', '20'], ['Большой', '25']] },
+    { label: 'Мешок базовой', fieldId: 'baseBag', unit: 'кг', group: 'pie', items: [['Обычный', '20'], ['Большой', '25']] },
+  ]);
   addPresets(CALCS.drywall, [{ label: 'Ширина листа', fieldId: 'sheetW', unit: 'см', items: [['Обычный', '120'], ['Малоформатный', '60']] }]);
 
   /* ---------- Подсказки «?» у полей остальных калькуляторов ----------
@@ -5536,6 +5669,24 @@ const CALCS = {
       fiberPack: 'Вес упаковки фиброволокна.',
       meshSheet: 'Площадь одной карты или рулона сетки, в квадратных метрах.',
     }),
+  });
+  Object.assign(CALCS.selflevel, {
+    help: Object.assign({}, ROOM_HELP, {
+      area: 'Площадь пола, если она уже известна.',
+      thick: 'Толщина слоя наливного пола. В пироге это верхний, финишный слой: обычно 2–5 мм.',
+      rate: 'Сколько килограммов смеси уходит на квадратный метр при слое 1 мм. Написано на мешке, обычно 1,4–1,8 кг.',
+      bag: 'Вес мешка смеси.',
+      baseThick: 'Толщина грубого базового слоя, которым закрывают перепады. Обычно 10–30 мм.',
+      baseRate: 'Сколько килограммов базовой смеси уходит на квадратный метр при слое 1 мм — на мешке, обычно 1,6–1,8 кг.',
+      baseBag: 'Вес мешка базовой смеси.',
+      reserve: 'Запас на замесы и перепады основания. Обычно 5–10%.',
+      primerRate: 'Сколько литров грунтовки уходит на квадратный метр за один слой. Обычно 0,1–0,2 л.',
+      primerLayers: 'Сколько раз грунтуете. Перед наливным полом — минимум один раз, а в пироге грунтуют перед каждым слоем.',
+      primerCan: 'Объём канистры грунтовки.',
+      damperRoll: DAMPER_HELP,
+      water: 'Сколько литров воды на один мешок — написано на мешке, обычно 4,5–5,5 л. По этому числу готовят воду к замесам.',
+    }),
+    helpPics: ['len', 'wid'],
   });
   Object.assign(CALCS.drywall, {
     help: Object.assign({}, ROOM_HELP, {
@@ -5941,7 +6092,7 @@ const CALCS = {
       if (!def.draw || !lastViz) { vizBox.hidden = true; return; }
       // Сбой схемы не должен останавливать расчёт: иначе на экране остаются прошлые цифры
       let ok = false;
-      try { ok = def.draw(lastViz.v, state.mode, vizBox, { yaw: state.yaw, pitch: state.pitch, zoom: state.zoom, focus: focusId }, lastViz.extras); } catch (e) { ok = false; }
+      try { ok = def.draw(lastViz.v, state.mode, vizBox, { yaw: state.yaw, pitch: state.pitch, zoom: state.zoom, focus: focusId, sel: state.sel }, lastViz.extras); } catch (e) { ok = false; }
       vizBox.hidden = !ok;
       if (ok && !vizBox.querySelector('svg')) vizBox.hidden = true;
       helpPics.forEach((pic, id) => drawHelpPic(id, pic));
@@ -5950,7 +6101,7 @@ const CALCS = {
     function drawHelpPic(id, pic) {
       pic.hidden = false;
       let ok = false;
-      try { ok = !!lastViz && def.draw(lastViz.v, state.mode, pic, { yaw: state.yaw, pitch: state.pitch, zoom: 1, focus: id, mini: true }, lastViz.extras); } catch (e) { ok = false; }
+      try { ok = !!lastViz && def.draw(lastViz.v, state.mode, pic, { yaw: state.yaw, pitch: state.pitch, zoom: 1, focus: id, mini: true, sel: state.sel }, lastViz.extras); } catch (e) { ok = false; }
       // Нет размера этого поля на схеме (не задан цоколь, нет ворот…) — картинка без подсветки только путает
       const svg = ok && pic.querySelector('svg');
       if (!svg || !svg.querySelector('.viz-hl, .viz-hl-part, .viz-mark, .viz-mark-line')) { pic.hidden = true; if (svg) svg.remove(); }
