@@ -2945,6 +2945,79 @@ const CALCS = {
       },
     },
 
+    /* --- Доска: штуки ↔ кубы по сечению, вес и цена --- */
+    board: {
+      modeLabel: 'Что считаем',
+      modes: [
+        { id: 'cube', label: 'Сколько досок в кубе', fields: [] },
+        { id: 'order', label: 'Сколько кубов в заказе', fields: [
+          { id: 'pieces', label: 'Штук досок', unit: 'шт', value: '20', int: true },
+        ] },
+      ],
+      common: [
+        { id: 'bThick', label: 'Толщина доски', unit: 'мм', value: '50', max: 100, maxText: 'Толще 100 мм — это уже брусок или брус: посчитайте его в калькуляторе бруса.' },
+        { id: 'bWid', label: 'Ширина доски', unit: 'мм', value: '150', max: 300, maxText: 'Доски шире 300 мм не выпускают: проверьте число.' },
+        { id: 'bLen', label: 'Длина доски', unit: 'м', value: '6' },
+      ],
+      presets: [
+        { label: 'Сечение', unit: 'мм', items: [['25×100', { bThick: '25', bWid: '100' }], ['25×150', { bThick: '25', bWid: '150' }], ['40×100', { bThick: '40', bWid: '100' }], ['40×150', { bThick: '40', bWid: '150' }], ['50×100', { bThick: '50', bWid: '100' }], ['50×150', { bThick: '50', bWid: '150' }], ['50×200', { bThick: '50', bWid: '200' }]] },
+        { label: 'Длина доски', fieldId: 'bLen', unit: 'м', items: [['3', '3'], ['4', '4'], ['6', '6']] },
+      ],
+      selects: [
+        { id: 'moist', label: 'Влажность', default: 'nat', choices: [
+          { id: 'nat', label: 'Естественной влажности', hint: 'с пилорамы или базы: тяжелее, при сохнет — усадка и коробление' },
+          { id: 'dry', label: 'Сухая', hint: 'камерная сушка: легче и стабильнее, стоит дороже' },
+        ] },
+      ],
+      prices: [{ id: 'cube', label: 'Цена доски', unit: '₽ за м³' }],
+      draw(v, mode, box, view, extras) {
+        const V = window.CalcViz; if (!V) return false;
+        if (!pos(v.bThick) || !pos(v.bWid) || !pos(v.bLen)) return false;
+        const t = v.bThick / 1000, w = v.bWid / 1000, L = v.bLen;
+        let boxes = [{ x: 0, y: 0, z: 0, dx: L, dy: w, dz: t }], caption = 'Доска ' + fmt(v.bThick) + ' × ' + fmt(v.bWid) + ' мм, длина ' + fmt(L) + ' м. Потяните, чтобы повернуть.';
+        if (mode === 'order' && pos(v.pieces)) {
+          const n = Math.round(v.pieces), shown = Math.min(Math.max(n, 1), 6);
+          boxes = [];
+          for (let i = 0; i < shown; i++) boxes.push({ x: 0, y: 0, z: i * t, dx: L, dy: w, dz: t });
+          if (n > shown) caption = 'Показано ' + fmtInt(shown) + ' ' + plural(shown, 'доска', 'доски', 'досок') + ' из ' + fmtInt(n) + '. Потяните, чтобы повернуть.';
+          else if (n > 1) caption = 'Стопка из ' + fmtInt(n) + ' ' + plural(n, 'доски', 'досок', 'досок') + '. Потяните, чтобы повернуть.';
+        }
+        const top = boxes.length * t;
+        const dims = [
+          { from: [0, w, top], to: [L, w, top], label: 'длина ' + fmt(L) + ' м', offset: 22 },
+          { from: [L, 0, top], to: [L, w, top], label: 'ширина ' + fmt(v.bWid) + ' мм', offset: -22 },
+          { from: [0, 0, 0], to: [0, 0, t], label: 'толщина ' + fmt(v.bThick) + ' мм', offset: -22 },
+        ];
+        V.iso(box, boxes, hlDims(dims, view.focus, { bLen: 'длина', bWid: 'ширина', bThick: 'толщина' }), { yaw: view.yaw, pitch: view.pitch, zoom: view.zoom, mini: view.mini, ground: true, caption });
+        return true;
+      },
+      compute(v, mode, sel) {
+        if (!pos(v.bThick) || !pos(v.bWid) || !pos(v.bLen)) return null;
+        const t = v.bThick / 1000, w = v.bWid / 1000, L = v.bLen;
+        const volOne = t * w * L;
+        const density = sel.moist === 'dry' ? 450 : 500;
+        const oneRow = ['Одна доска ' + fmt(v.bThick) + ' × ' + fmt(v.bWid) + ' × ' + fmt(L) + ' м', fmt(volOne, 3) + ' м³, вес около ' + fmt(volOne * density, 1) + ' кг'];
+        const inCube = ['В кубометре', fmt(1 / volOne, 1) + ' шт'];
+        if (mode === 'order') {
+          if (!pos(v.pieces)) return null;
+          const cubes = v.pieces * volOne;
+          const rows = [oneRow, inCube,
+            ['Вес заказа', fmtInt(cubes * density) + ' кг — по нему прикидывают, хватит ли машины'],
+          ];
+          return { main: { label: fmtInt(v.pieces) + ' ' + plural(v.pieces, 'доска', 'доски', 'досок') + ' ' + fmt(v.bThick) + ' × ' + fmt(v.bWid) + ' — это', value: fmt(cubes, 2) + ' м³' }, rows,
+            cost: [{ label: 'Доска', amount: Math.round(cubes * 100) / 100, unit: 'м³', priceId: 'cube' }],
+            note: 'Пиломатериал продают кубами: цену за штуку продавец считает от цены за куб, умножив её на объём одной доски. Вес — по плотности сосны из переключателя «Влажность»: сухая ≈ 450 кг/м³, естественной влажности ≈ 500.' };
+        }
+        const whole = Math.floor(1 / volOne + 1e-9);
+        const rest = 1 - whole * volOne;
+        const rows = [oneRow, ['Вес кубометра', 'около ' + fmtInt(density) + ' кг'],
+          ['Целыми досками в кубе', fmtInt(whole) + ' шт = ' + fmt(whole * volOne, 3) + ' м³' + (rest > 0.0005 ? '; остаток ' + fmt(rest, 3) + ' м³ до целой доски не добирает' : '')],
+        ];
+        return { main: { label: 'В кубе доски ' + fmt(v.bThick) + ' × ' + fmt(v.bWid) + ' длиной ' + fmt(L) + ' м', value: fmt(1 / volOne, 1) + ' шт' }, rows,
+          note: 'Доску продают кубами, но отпускают целыми штуками: за оплаченный куб привезут целое число досок. «Дюймовка» — доска 25 мм, «сороковка» — 40 мм; на базах сечение часто режут «в размер», и фактическое бывает меньше заявленного — уточняйте рулеткой при приёмке.' };
+      },
+    },
+
     /* --- Утеплитель: стены с проёмами, пол/потолок/крыша, своя площадь --- */
     insul: {
       modeLabel: 'Что утепляем',
@@ -6049,6 +6122,15 @@ const CALCS = {
       cubes: 'Сколько кубометров в счёте или в машине.',
     },
     helpPics: ['len', 'wid', 'hei', 'beamW', 'beamH'],
+  });
+  Object.assign(CALCS.board, {
+    help: {
+      bThick: 'Толщина доски в миллиметрах. «Дюймовка» — 25 мм, «сороковка» — 40, «пятидесятка» — 50.',
+      bWid: 'Ширина доски в миллиметрах. Ходовые — 100, 150 и 200 мм.',
+      bLen: 'Длина доски. На базах чаще всего 6 м, бывают 3 и 4 м.',
+      pieces: 'Сколько досок покупаете.',
+    },
+    helpPics: ['bThick', 'bWid', 'bLen'],
   });
   Object.assign(CALCS.insul, {
     help: {
