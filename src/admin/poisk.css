@@ -1,0 +1,7 @@
+/* poisk.css — блок «Поиск и CTR» в сводке панели. Общие плитки и таблицы — в poseshcheniya.css.
+   Класс poisk-blok, а не poisk: .poisk уже занят строкой поиска заявок в panel.css. */
+.poisk-blok .plitka { margin-top: 12px; }
+.poisk-blok .prostaya td:nth-child(n+2), .poisk-blok .prostaya th:nth-child(n+2) { text-align: right; padding-right: 0; padding-left: 12px; }
+.poisk-blok .prostaya td:first-child { overflow-wrap: anywhere; }
+.poisk-blok .nol-klikov td { background: color-mix(in srgb, var(--krasn, #b3261e) 7%, transparent); }
+.poisk-blok .plitka > .po-dnyam { margin-top: 8px; }

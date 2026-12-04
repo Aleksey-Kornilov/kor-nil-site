@@ -49,9 +49,9 @@
 
   async function svodka() {
     const ekran = Panel.novyjEkran('Сводка');
-    let s, novye, poseshcheniya;
+    let s, novye, poseshcheniya, poisk;
     try {
-      [s, novye, poseshcheniya] = await Promise.all([api('/svodka'), api('/zayavki?status=novaya&limit=5'), Panel.poseshcheniya()]);
+      [s, novye, poseshcheniya, poisk] = await Promise.all([api('/svodka'), api('/zayavki?status=novaya&limit=5'), Panel.poseshcheniya(), Panel.poisk()]);
     } catch (e) {
       if (ekran.aktualen()) { Panel.skazat(e.message); $('ekran').replaceChildren(); }
       return;
@@ -71,7 +71,8 @@
       el('section', {},
         el('div', { klass: 'golova' }, el('h2', {}, 'Новые заявки'), el('a', { href: '#zayavki' }, 'Все заявки')),
         novye.items.length ? Panel.zayavki.tablica(novye.items).mesto : el('p', { klass: 'pusto plitka' }, 'Новых заявок нет.')),
-      poseshcheniya);
+      poseshcheniya,
+      poisk);
   }
 
   function otmetitPunkt(kod) {
