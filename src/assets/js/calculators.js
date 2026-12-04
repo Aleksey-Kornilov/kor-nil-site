@@ -230,6 +230,34 @@ function plankUnder(fl) {
     svg.appendChild(el('rect', { x: Math.min(x1, x2).toFixed(1), y: Math.min(y1, y2).toFixed(1), width: Math.abs(x2 - x1).toFixed(1), height: Math.abs(y2 - y1).toFixed(1), class: 'viz-plank viz-plank--' + p.kind }));
   });
 }
+// Линолеум: раскладка полос рулона — то же правило, что в расчёте пола (короче метраж рулона,
+// при равенстве — меньше швов). alongX — полосы вдоль оси X, набираются по ширине W
+function linoStrips(sh, rollW) {
+  const opt = (across, along) => { const strips = Math.ceil(along / rollW - 1e-9); return { strips, len: strips * (across + 0.1) }; };
+  const a = opt(sh.L, sh.W), b = opt(sh.W, sh.L);
+  const alongX = !(b.len < a.len - 1e-9 || (Math.abs(b.len - a.len) < 1e-9 && b.strips < a.strips));
+  return { alongX, n: Math.ceil((alongX ? sh.W : sh.L) / rollW - 1e-9), rollW };
+}
+// Полосы на плане комнаты: соседние чередуются цветом — граница это шов. Контур клипует полосы по стенам
+let linoUid = 0;
+function linoUnder(sh, lay) {
+  if (!lay || lay.n > 40) return null;
+  const xs = sh.pts.map((p) => p[0]), ys = sh.pts.map((p) => p[1]);
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  const id = 'lino-clip-' + (++linoUid);
+  return (svg, X, Y, el) => {
+    const cp = el('clipPath', { id });
+    cp.appendChild(el('polygon', { points: sh.pts.map((p) => X(p).toFixed(1) + ',' + Y(p).toFixed(1)).join(' ') }));
+    svg.appendChild(cp);
+    const g = el('g', { 'clip-path': 'url(#' + id + ')' });
+    for (let i = 0; i < lay.n; i++) {
+      const c0 = (lay.alongX ? minY : minX) + i * lay.rollW, c1 = c0 + lay.rollW;
+      const p1 = lay.alongX ? [minX, c0] : [c0, minY], p2 = lay.alongX ? [minX + sh.L, c1] : [c1, minY + sh.W];
+      g.appendChild(el('rect', { x: Math.min(X(p1), X(p2)).toFixed(1), y: Math.min(Y(p1), Y(p2)).toFixed(1), width: Math.abs(X(p2) - X(p1)).toFixed(1), height: Math.abs(Y(p2) - Y(p1)).toFixed(1), class: 'viz-plank' + (i % 2 ? ' viz-plank--cut' : '') }));
+    }
+    svg.appendChild(g);
+  };
+}
 // Тёплый пол: пути трубы/кабеля в зоне [x0,x1]×[y0,y1] (метры).
 // Змейка — проходы вдоль длинной стороны зоны через шаг s; улитка — прямоугольная спираль внутрь
 // с шагом 2s (подача), а обратка идёт между её витками наружу.
@@ -5895,6 +5923,41 @@ const CALCS = {
     compute(v, mode, sel, extras) { return CALCS.lvt.compute.call(this, v, mode, Object.assign({}, sel, { type: 'click' }), extras); },
   });
 
+  // Линолеум: расчёт полос из движка пола, материал всегда «рулон» — свои поля, цены и схема полос
+  CALCS.linoleum = Object.assign(Object.create(CALCS.floor), {
+    modeLabel: 'Комната',
+    modes: CALCS.floor.modes.filter((md) => md.id !== 'bath'),
+    common: [
+      { id: 'rollW2', label: 'Ширина рулона', unit: 'м', value: '3' },
+      { id: 'skirting', label: 'Плинтус: длина планки', unit: 'м, 0 = без плинтуса', value: '2.5' },
+      { id: 'doorways', label: 'Дверных проёмов', unit: 'шт: минус из плинтуса', value: '1', int: true },
+    ],
+    selects: [],
+    prices: [
+      { id: 'linoM2', label: 'Линолеум', unit: '₽ за м²' },
+      { id: 'skirt', label: 'Плинтус', unit: '₽ за планку' },
+    ],
+    groups(v, mode, extras, sel) { return CALCS.floor.groups.call(this, v, mode, extras, Object.assign({}, sel, { material: 'roll' })); },
+    compute(v, mode, sel, extras) {
+      const r = CALCS.floor.compute.call(this, v, mode, Object.assign({}, sel, { material: 'roll' }), extras);
+      if (r && !r.error) r.note = 'Кусок режется с запасом 10 см по длине, по периметру линолеум подрезают по стене. Рулон берут не уже комнаты — тогда пол ляжет одним куском без швов. Цена в магазине бывает за погонный метр рулона: метр рулона шириной 3 м — это 3 м².';
+      return r;
+    },
+    draw(v, mode, box, view, extras) {
+      const V = window.CalcViz; const sh = this.shape(v, mode, extras);
+      if (!V || !sh) return false;
+      const dims = (mode === 'rect')
+        ? [{ from: [0, 0], to: [v.len, 0], label: fmt(v.len) + ' м', offset: 22 }, { from: [v.len, 0], to: [v.len, v.wid], label: fmt(v.wid) + ' м', offset: 22 }]
+        : sh.pts.map((a, i) => { const b = sh.pts[(i + 1) % sh.pts.length]; return { from: a, to: b, label: fmt(Math.hypot(b[0] - a[0], b[1] - a[1])) + ' м', offset: 20 }; });
+      const lay = pos(v.rollW2) ? linoStrips(sh, v.rollW2) : null;
+      const under = lay ? linoUnder(sh, lay) : null;
+      V.shape(box, sh.pts, dims, under
+        ? { title: 'Раскладка линолеума', under, caption: lay.n === 1 ? 'Одна полоса — швов нет' : fmtInt(lay.n) + ' ' + plural(lay.n, 'полоса', 'полосы', 'полос') + ' рулона ' + fmt(v.rollW2) + ' м: границы цвета — швы' }
+        : { center: fmt(sh.area) + ' м²', title: 'Пол', caption: 'Площадь пола ' + fmt(sh.area) + ' м², периметр ' + fmt(sh.per) + ' м' });
+      return true;
+    },
+  });
+
   /* ---------- Ходовые размеры материалов — кнопки над полями ----------
      Сверено с каталогами производителей и магазинов 13.11.2026 (те же списки — в боте ВК, server/vk-bot/flows.js).
      Кнопка размера ставит сразу два поля: { длина, ширина }. */
@@ -5912,6 +5975,7 @@ const CALCS = {
 
   addPresets(CALCS.lvt, [{ label: 'Размер', unit: 'см', items: sizes(LVT_SIZES, 'plankL', 'plankW') }, Object.assign({ group: 'floor' }, SKIRTING)]);
   addPresets(CALCS.laminate, [{ label: 'Размер', unit: 'см', items: sizes(LAM_SIZES, 'plankL', 'plankW') }, SKIRTING]);
+  addPresets(CALCS.linoleum, [{ label: 'Ширина рулона', unit: 'м', items: [['1,5', { rollW2: '1.5' }], ['2', { rollW2: '2' }], ['2,5', { rollW2: '2.5' }], ['3', { rollW2: '3' }], ['3,5', { rollW2: '3.5' }], ['4', { rollW2: '4' }], ['5', { rollW2: '5' }]] }, SKIRTING]);
   addPresets(CALCS.floor, [
     { label: 'Плитка', unit: 'см', group: 'tile', items: sizes(TILE_SIZES, 'tileL', 'tileW') },
     { label: 'Мешок клея', fieldId: 'glueBag', unit: 'кг', group: 'tile', items: [['Маленький', '5'], ['Обычный', '25']] },
