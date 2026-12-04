@@ -37,6 +37,9 @@
   </div>
 </section>
 {%- endif %}
+{%- if '/tools/' in page.url and page.url != '/tools/' and updated %}
+<p class="page-updated container">Обновлено: {{ updated | date('ru') }}</p>
+{%- endif %}
 </main>
 
 {% include "components/footer.njk" %}

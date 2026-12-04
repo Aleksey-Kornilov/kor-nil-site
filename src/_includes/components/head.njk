@@ -69,7 +69,15 @@
 
 {#- CSS: критичная часть инлайном (первая отрисовка без запроса в сеть),
     остальное — один минифицированный бандл с хешем. Сборка: lib/css-bundle.mjs -#}
-<style>{{ criticalCss | safe }}</style>
+<style>{{ criticalCss | safe }}
+/* Переходы между страницами (Baseline 2026): браузер сам перетекает страницу в страницу, без JS.
+   Инлайном, а не в бандле: clean-css не знает @view-transition и вырезает его. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root),
+  ::view-transition-new(root) { animation-duration: 0.18s; animation-timing-function: ease-out; }
+  .site-header { view-transition-name: site-header; }
+}</style>
 <link rel="stylesheet" href="{{ cssBundleUrl }}">
 
 {#- Speculation Rules: браузер заранее отрисовывает внутреннюю страницу при наведении на ссылку

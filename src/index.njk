@@ -2,7 +2,7 @@
 layout: layouts/base.njk
 altUrl: /en/
 pageTitle: "Алексей Корнилов — проекты домов, сайты и продвижение в Самаре"
-pageDescription: "Дизайн-проекты домов с электрикой и водой, бесплатные калькуляторы-конструкторы для стройки. Сайты с каталогом, продвижение в Яндексе, Метрика и группы ВК для бизнеса. Самара."
+pageDescription: "Дизайн-проекты домов с электрикой и водой, 28 бесплатных калькуляторов для стройки со схемами. Сайты с каталогом, продвижение в Яндексе, Метрика и группы ВК для бизнеса. Самара."
 pageKeywords: "дизайн-проект дома Самара, проект электрики дома, проект каркасного дома, калькуляторы для стройки, создание сайта Самара, продвижение в Яндексе, оформление группы ВК"
 eleventyNavigation:
   key: Home
@@ -70,7 +70,7 @@ eleventyNavigation:
   <h2 class="section-title">Попробуйте сами</h2>
   <p class="section-lead">Нарисуйте фундамент, забор или пол — и получите материалы, стоимость и схему. Бесплатно и без регистрации.</p>
   <div class="grid grid-3">
-    {%- set popular = ["/tools/kalkulyator-betona/", "/tools/kalkulyator-kvarcvinila/", "/tools/kalkulyator-zabora/"] %}
+    {%- set popular = ["/tools/kalkulyator-kvarcvinila/", "/tools/kalkulyator-plitki/", "/tools/kalkulyator-betona/", "/tools/kalkulyator-styazhki/", "/tools/kalkulyator-zabora/", "/tools/kalkulyator-septika/"] %}
     {%- for href in popular %}{% for cat in tools.categories %}{% for t in cat.items %}{% if t.href == href %}
     <a href="{{ t.href }}" class="card card-link tool-card">
       <div class="card-icon tool-card-icon" aria-hidden="true">{{ t.icon }}</div>
@@ -79,7 +79,7 @@ eleventyNavigation:
     </a>
     {%- endif %}{% endfor %}{% endfor %}{% endfor %}
   </div>
-  <p class="section-more"><a href="/tools/" class="btn btn-secondary">Все конструкторы</a></p>
+  <p class="section-more"><a href="/tools/" class="btn btn-secondary">Все 28 калькуляторов</a></p>
 </section>
 
 <section class="section container">

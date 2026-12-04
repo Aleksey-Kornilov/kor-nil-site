@@ -298,3 +298,7 @@
 }
 .viz-roof { fill: #8d5b4c; stroke: #46261f; stroke-width: 0.8; }
 .viz-roof--alt { fill: #a06a58; }
+
+/* Прямой ответ на главный вопрос страницы — его же цитирует нейровыдача */
+.tool-answer { padding: 14px 18px; border-left: 3px solid var(--color-accent); border-radius: 0 12px 12px 0; background: var(--color-accent-subtle); }
+.page-updated { margin: 8px 0 0; color: var(--color-text-subtle); font-size: .85rem; }
