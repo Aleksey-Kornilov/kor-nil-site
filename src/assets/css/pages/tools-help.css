@@ -28,6 +28,27 @@
 .calc-help-pic { margin-top: var(--space-2); border-radius: var(--radius-sm); background: var(--color-bg-elevated); }
 .calc-help-pic .viz-svg { max-height: 220px; }
 
+/* Нативный поповер (JS включает его только при поддержке якорей): подсказка поверх формы
+   у своего поля, не двигает вёрстку; клик мимо и Esc закрывают сами. Имя якоря у каждого
+   поля своё — его ставит JS инлайном, здесь только геометрия. */
+@supports (anchor-name: --help) {
+  .calc-help[popover] {
+    position: fixed;
+    position-anchor: --help;
+    inset: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    margin: 6px 0 0;
+    width: max-content;
+    max-width: min(340px, calc(100vw - 24px));
+    max-height: 60vh;
+    overflow: auto;
+    border: 1px solid var(--color-border);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.22);
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+
 /* Подсвеченный размер — оранжевый, остальные бледнеют */
 .viz-dim.viz-hl { stroke: #f08c00; stroke-width: 2.2; }
 .viz-ext.viz-hl { stroke: #f08c00; opacity: 1; }

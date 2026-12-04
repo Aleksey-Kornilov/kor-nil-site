@@ -98,8 +98,11 @@
 
 /* Хаб */
 .tools-grid { display: grid; gap: var(--space-5); grid-template-columns: 1fr; }
-@media (min-width: 720px) { .tools-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 1024px) { .tools-grid { grid-template-columns: repeat(3, 1fr); } }
+/* Колонки по ширине своего раздела, а не окна (container queries): сетка в узкой колонке
+   не сплющивает карточки. Контейнер — секция-обёртка .cards-wrap. */
+.cards-wrap { container-type: inline-size; }
+@container (min-width: 720px) { .tools-grid { grid-template-columns: repeat(2, 1fr); } }
+@container (min-width: 1024px) { .tools-grid { grid-template-columns: repeat(3, 1fr); } }
 
 /* Рисунок (calc-viz.js) */
 .calc-viz { border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-elevated); padding: var(--space-2); cursor: grab; user-select: none; }

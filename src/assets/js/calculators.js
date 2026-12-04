@@ -6345,13 +6345,25 @@ const CALCS = {
       // «?» у поля: что это и где мерить, и маленькая схема с этим размером
       const helpId = id + '-help';
       const pic = h('div', { class: 'calc-help-pic', hidden: '' });
-      const box = h('div', { class: 'calc-help', id: helpId, hidden: '' }, [h('p', { text: help }), pic]);
+      const box = h('div', { class: 'calc-help', id: helpId }, [h('p', { text: help }), pic]);
       const btn = h('button', { type: 'button', class: 'calc-help-btn', 'aria-expanded': 'false', 'aria-controls': helpId, 'aria-label': 'Что это: ' + f.label, text: '?' });
-      btn.addEventListener('click', () => {
-        const open = box.hidden;
-        box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+      const onToggle = (open) => {
+        btn.setAttribute('aria-expanded', String(open));
         if (open && onScheme) { helpPics.set(f.id, pic); drawHelpPic(f.id, pic); } else helpPics.delete(f.id);
-      });
+      };
+      // Нативный поповер там, где есть и Popover API, и якорное позиционирование: подсказка поверх
+      // формы у своего поля, закрывается кликом мимо и Esc. Иначе — прежнее инлайн-раскрытие.
+      if (typeof box.showPopover === 'function' && window.CSS && CSS.supports('anchor-name: --help')) {
+        box.setAttribute('popover', 'auto');
+        btn.setAttribute('popovertarget', helpId);
+        // Якорь с уникальным именем на своё поле: у одноимённых якорей браузер берёт последний в документе
+        btn.style.setProperty('anchor-name', '--' + helpId);
+        box.style.setProperty('position-anchor', '--' + helpId);
+        box.addEventListener('toggle', (e) => onToggle(e.newState === 'open'));
+      } else {
+        box.hidden = true;
+        btn.addEventListener('click', () => { const open = box.hidden; box.hidden = !open; onToggle(open); });
+      }
       return h('div', { class: 'calc-field', 'data-group': f.group || '' }, [h('div', { class: 'calc-label-row' }, [label, btn]), inputRow, err, box]);
     }
 
