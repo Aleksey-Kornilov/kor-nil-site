@@ -258,6 +258,22 @@ function linoUnder(sh, lay) {
     svg.appendChild(g);
   };
 }
+// Армстронг: сетка 600×600 на потолке — линии обеих направлений, обрезаны контуром
+let gridUid = 0;
+function gridUnder(sh, step) {
+  const xs = sh.pts.map((p) => p[0]), ys = sh.pts.map((p) => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const id = 'grid-clip-' + (++gridUid);
+  return (svg, X, Y, el) => {
+    const cp = el('clipPath', { id });
+    cp.appendChild(el('polygon', { points: sh.pts.map((p) => X(p).toFixed(1) + ',' + Y(p).toFixed(1)).join(' ') }));
+    svg.appendChild(cp);
+    const g = el('g', { 'clip-path': 'url(#' + id + ')', stroke: '#7a6a55', 'stroke-width': '0.8' });
+    for (let x = minX; x <= maxX + 1e-6; x += step) g.appendChild(el('line', { x1: X([x, 0]).toFixed(1), y1: Y([x, minY]).toFixed(1), x2: X([x, 0]).toFixed(1), y2: Y([x, maxY]).toFixed(1) }));
+    for (let y = minY; y <= maxY + 1e-6; y += step) g.appendChild(el('line', { x1: X([minX, 0]).toFixed(1), y1: Y([0, y]).toFixed(1), x2: X([maxX, 0]).toFixed(1), y2: Y([0, y]).toFixed(1) }));
+    svg.appendChild(g);
+  };
+}
 // Тёплый пол: пути трубы/кабеля в зоне [x0,x1]×[y0,y1] (метры).
 // Змейка — проходы вдоль длинной стороны зоны через шаг s; улитка — прямоугольная спираль внутрь
 // с шагом 2s (подача), а обратка идёт между её витками наружу.
@@ -3043,6 +3059,421 @@ const CALCS = {
         ];
         return { main: { label: 'В кубе доски ' + fmt(v.bThick) + ' × ' + fmt(v.bWid) + ' длиной ' + fmt(L) + ' м', value: fmt(1 / volOne, 1) + ' шт' }, rows,
           note: 'Доску продают кубами, но отпускают целыми штуками: за оплаченный куб привезут целое число досок. «Дюймовка» — доска 25 мм, «сороковка» — 40 мм; на базах сечение часто режут «в размер», и фактическое бывает меньше заявленного — уточняйте рулеткой при приёмке.' };
+      },
+    },
+
+    /* --- Металл: вес проката по ГОСТ — кг/м, вес партии, метры в тонне --- */
+    metal: {
+      modeLabel: 'Что считаем',
+      modes: [
+        { id: 'len', label: 'Сколько весит', fields: [
+          { id: 'lenM', label: 'Длина', unit: 'м на штуку', value: '6' },
+          { id: 'countM', label: 'Штук', unit: 'шт', value: '1', int: true },
+        ] },
+        { id: 'ton', label: 'Сколько в тонне', fields: [
+          { id: 'tons', label: 'Вес', unit: 'т', value: '1' },
+        ] },
+      ],
+      common: [
+        { id: 'thick', label: 'Толщина листа', unit: 'мм', value: '2', group: 'sheet' },
+        { id: 'sheetW', label: 'Ширина листа', unit: 'м', value: '1.25', group: 'sheet' },
+        { id: 'sheetL', label: 'Длина листа', unit: 'м', value: '2.5', group: 'sheet' },
+        { id: 'dD', label: 'Диаметр', unit: 'мм', value: '20', group: 'round' },
+        { id: 'sqA', label: 'Сторона квадрата', unit: 'мм', value: '20', group: 'square' },
+        { id: 'hexS', label: 'Ключ шестигранника', unit: 'мм', value: '17', group: 'hex' },
+        { id: 'pD', label: 'Диаметр трубы', unit: 'мм', value: '57', group: 'pipeR' },
+        { id: 'pA', label: 'Сторона А', unit: 'мм', value: '60', group: 'pipeP' },
+        { id: 'pB', label: 'Сторона Б', unit: 'мм', value: '40', group: 'pipeP' },
+        { id: 'wall', label: 'Толщина стенки', unit: 'мм', value: '3.5', group: 'pipe' },
+        { id: 'anA', label: 'Полка уголка', unit: 'мм', value: '50', group: 'angle' },
+        { id: 'anT', label: 'Толщина полки', unit: 'мм', value: '5', group: 'angle' },
+        { id: 'numCh', label: 'Номер швеллера', unit: '№', value: '10', group: 'channel' },
+        { id: 'numIb', label: 'Номер двутавра', unit: '№', value: '20', group: 'ibeam' },
+      ],
+      // Швеллер ГОСТ 8240 и двутавр ГОСТ 8239: номер → [высота, ширина полки, кг/м]
+      channel: { 5: [50, 32, 4.84], 6.5: [65, 36, 5.9], 8: [80, 40, 7.05], 10: [100, 46, 8.59], 12: [120, 52, 10.4], 14: [140, 58, 12.3], 16: [160, 64, 14.2], 18: [180, 70, 16.3], 20: [200, 76, 18.4], 24: [240, 90, 24], 30: [300, 100, 31.8] },
+      ibeam: { 10: [100, 55, 9.46], 12: [120, 64, 11.5], 14: [140, 73, 13.7], 16: [160, 81, 15.9], 18: [180, 90, 18.4], 20: [200, 100, 21], 22: [220, 110, 24], 24: [240, 115, 27.3], 27: [270, 125, 31.5], 30: [300, 135, 36.5] },
+      selects: [
+        { id: 'profile', label: 'Профиль', default: 'pipeR', choices: [
+          { id: 'pipeR', label: 'Труба круглая', hint: 'ВГП и электросварная: 21×2,5, 57×3,5, 108×4,5…' },
+          { id: 'pipeP', label: 'Труба профильная', hint: 'квадратная и прямоугольная: 40×40×2, 60×40×3…' },
+          { id: 'sheet', label: 'Лист', hint: 'вес 1 м² листа и листа целиком' },
+          { id: 'round', label: 'Круг / арматура А1', hint: 'гладкий пруток и катанка' },
+          { id: 'square', label: 'Квадрат', hint: 'пруток и полоса' },
+          { id: 'hex', label: 'Шестигранник', hint: 'калиброванный прокат, ключ 17, 19, 22…' },
+          { id: 'angle', label: 'Уголок равнополочный', hint: 'ГОСТ 8509: 50×5, 63×5…' },
+          { id: 'channel', label: 'Швеллер', hint: 'ГОСТ 8240: №5–№30' },
+          { id: 'ibeam', label: 'Двутавр', hint: 'ГОСТ 8239: №10–№30' },
+        ] },
+      ],
+      groups(v, mode, extras, sel) {
+        const p = sel.profile;
+        return { sheet: p === 'sheet', round: p === 'round', square: p === 'square', hex: p === 'hex',
+          pipeR: p === 'pipeR', pipeP: p === 'pipeP', pipe: p === 'pipeR' || p === 'pipeP',
+          angle: p === 'angle', channel: p === 'channel', ibeam: p === 'ibeam' };
+      },
+      kgm(v, sel) {
+        const K = 0.00785;   // кг/(мм²·м) — сталь
+        const p = sel.profile;
+        if (p === 'sheet') return pos(v.thick) ? v.thick * 7.85 : null;           // кг/м²
+        if (p === 'round') return pos(v.dD) ? Math.PI / 4 * v.dD * v.dD * K : null;
+        if (p === 'square') return pos(v.sqA) ? v.sqA * v.sqA * K : null;
+        if (p === 'hex') return pos(v.hexS) ? 0.0068 * v.hexS * v.hexS : null;
+        if (p === 'pipeR') return (pos(v.pD) && pos(v.wall)) ? 0.02466 * v.wall * (v.pD - v.wall) : null;
+        if (p === 'pipeP') return (pos(v.pA) && pos(v.pB) && pos(v.wall)) ? 2 * v.wall * (v.pA + v.pB - 2 * v.wall) * K : null;
+        if (p === 'angle') return (pos(v.anA) && pos(v.anT)) ? (2 * v.anA - v.anT) * v.anT * K : null;
+        if (p === 'channel') { const r = this.channel[v.numCh]; return r ? r[2] : null; }
+        if (p === 'ibeam') { const r = this.ibeam[v.numIb]; return r ? r[2] : null; }
+        return null;
+      },
+      compute(v, mode, sel) {
+        const p = sel.profile;
+        const name = { pipeR: 'Труба ' + fmt(v.pD) + '×' + fmt(v.wall), pipeP: 'Труба ' + fmt(v.pA) + '×' + fmt(v.pB) + '×' + fmt(v.wall), sheet: 'Лист ' + fmt(v.thick) + ' мм', round: 'Круг ⌀' + fmt(v.dD), square: 'Квадрат ' + fmt(v.sqA) + '×' + fmt(v.sqA), hex: 'Шестигранник ' + fmt(v.hexS), angle: 'Уголок ' + fmt(v.anA) + '×' + fmt(v.anT), channel: 'Швеллер №' + fmt(v.numCh), ibeam: 'Двутавр №' + fmt(v.numIb) }[p] || 'Прокат';
+        // Ошибки сечения до всяких расчётов
+        if (p === 'pipeR' && pos(v.pD) && pos(v.wall) && v.wall * 2 >= v.pD) return { error: 'Стенка толще радиуса — таких труб не бывает. Проверьте диаметр и толщину стенки.', field: 'wall' };
+        if (p === 'pipeP' && pos(v.pA) && pos(v.pB) && pos(v.wall) && v.wall * 2 >= Math.min(v.pA, v.pB)) return { error: 'Стенка толще половины короткой стороны: это почти полоса, а не труба. Проверьте числа.', field: 'wall' };
+        if (p === 'channel' && !this.channel[v.numCh]) return { error: 'Швеллеры выпускают под номерами ' + Object.keys(this.channel).join(', ') + '. «№' + fmt(v.numCh) + '» в продаже нет.', field: 'numCh' };
+        if (p === 'ibeam' && !this.ibeam[v.numIb]) return { error: 'Двутавры выпускают под номерами ' + Object.keys(this.ibeam).join(', ') + '. «№' + fmt(v.numIb) + '» в продаже нет.', field: 'numIb' };
+        const kgm = this.kgm(v, sel);
+        if (kgm == null) return null;
+        const isSheet = p === 'sheet';
+        const oneRow = isSheet
+          ? ['1 м² листа', fmt(kgm) + ' кг; лист ' + fmt(v.sheetW) + ' × ' + fmt(v.sheetL) + ' м — ' + fmt(kgm * v.sheetW * v.sheetL) + ' кг']
+          : ['Погонный метр', fmt(kgm) + ' кг'];
+        if (mode === 'ton') {
+          if (!pos(v.tons)) return null;
+          if (isSheet) {
+            const per = kgm * v.sheetW * v.sheetL;
+            if (!pos(per)) return null;
+            const n = Math.floor(v.tons * 1000 / per + 1e-9);
+            return { main: { label: fmt(v.tons) + ' т листа ' + fmt(v.thick) + ' мм — это', value: fmtInt(n) + ' ' + plural(n, 'лист', 'листа', 'листов') + ' ' + fmt(v.sheetW) + ' × ' + fmt(v.sheetL) + ' м' }, rows: [oneRow, ['Кг на лист', fmt(per) + ' кг']],
+              note: 'Вес — теоретический по ГОСТу, без допусков проката: реальный у производителей отличается на проценты. Так считают, хватит ли машины, и сверяют счёт от металлобазы.' };
+          }
+          const m = Math.floor(v.tons * 1000 / kgm + 1e-9);
+          return { main: { label: fmt(v.tons) + ' т «' + name + '» — это', value: fmtInt(m) + ' м' }, rows: [oneRow],
+            note: 'Вес — теоретический по ГОСТу, без допусков проката. Так считают, хватит ли машины, и сверяют счёт от металлобазы.' };
+        }
+        if (!pos(v.lenM)) return null;
+        const cnt = pos(v.countM) ? v.countM : 1;
+        if (isSheet) {
+          const per = kgm * v.sheetW * v.sheetL, total = per * cnt;
+          return { main: { label: fmtInt(cnt) + ' ' + plural(cnt, 'лист', 'листа', 'листов') + ' ' + fmt(v.thick) + ' мм', value: fmt(total) + ' кг' }, rows: [oneRow],
+            note: 'Лист режут под размер, поэтому тоннаж считают от фактической площади: масса 1 м² = толщина × 7,85 кг. Вес теоретический, без допусков проката.' };
+        }
+        const total = kgm * v.lenM * cnt;
+        const rows = [oneRow,
+          ['Всего', fmt(kgm * v.lenM) + ' кг на штуку длиной ' + fmt(v.lenM) + ' м'],
+          ['Тонна «' + name + '»', fmtInt(Math.floor(1000 / kgm + 1e-9)) + ' м — столько метров в тонне'],
+        ];
+        return { main: { label: fmtInt(cnt) + ' шт × ' + fmt(v.lenM) + ' м «' + name + '»', value: fmt(total) + ' кг' }, rows,
+          note: 'Вес — теоретический по ГОСТу, без допусков проката: реальный у производителей отличается на проценты. Так считают, хватит ли машины, и сверяют счёт от металлобазы.' };
+      },
+      draw(v, mode, box, view, extras) {
+        const V = window.CalcViz; if (!V) return false;
+        const p = view.sel ? view.sel.profile : 'pipeR';
+        const K = 0.00785;
+        const circle = (d) => { const pts = []; for (let i = 0; i < 40; i++) { const a = i / 40 * 2 * Math.PI; pts.push([d / 2 * Math.cos(a), d / 2 * Math.sin(a)]); } return pts; };
+        const rect = (a, b) => [[0, 0], [a, 0], [a, b], [0, b]];
+        let pts = null, dims = [], center = null, title = 'Сечение';
+        if (p === 'pipeR' && pos(v.pD)) {
+          pts = circle(v.pD); center = 'стенка ' + fmt(v.wall || 0) + ' мм'; title = 'Труба ⌀' + fmt(v.pD);
+          dims = [{ from: [-v.pD / 2, 0], to: [v.pD / 2, 0], label: '⌀ ' + fmt(v.pD) + ' мм', offset: 24 }];
+        } else if (p === 'pipeP' && pos(v.pA) && pos(v.pB)) {
+          pts = rect(v.pA, v.pB); center = 'стенка ' + fmt(v.wall || 0) + ' мм'; title = 'Труба ' + fmt(v.pA) + ' × ' + fmt(v.pB);
+          dims = [{ from: [0, 0], to: [v.pA, 0], label: fmt(v.pA) + ' мм', offset: 24 }, { from: [v.pA, 0], to: [v.pA, v.pB], label: fmt(v.pB) + ' мм', offset: 24 }];
+        } else if (p === 'sheet' && pos(v.thick)) {
+          pts = rect(160, Math.max(v.thick * 4, 8)); center = fmt(v.thick * 7.85) + ' кг/м²'; title = 'Лист ' + fmt(v.thick) + ' мм (толщина утолщена для вида)';
+          dims = [{ from: [0, 0], to: [0, Math.max(v.thick * 4, 8)], label: fmt(v.thick) + ' мм', offset: -22 }];
+        } else if (p === 'round' && pos(v.dD)) {
+          pts = circle(v.dD); title = 'Круг ⌀' + fmt(v.dD);
+          dims = [{ from: [-v.dD / 2, 0], to: [v.dD / 2, 0], label: '⌀ ' + fmt(v.dD) + ' мм', offset: 24 }];
+        } else if (p === 'square' && pos(v.sqA)) {
+          pts = rect(v.sqA, v.sqA); title = 'Квадрат ' + fmt(v.sqA) + ' × ' + fmt(v.sqA);
+          dims = [{ from: [0, 0], to: [v.sqA, 0], label: fmt(v.sqA) + ' мм', offset: 24 }];
+        } else if (p === 'hex' && pos(v.hexS)) {
+          const R = v.hexS / Math.sqrt(3); pts = [];
+          for (let i = 0; i < 6; i++) { const a = i / 6 * 2 * Math.PI; pts.push([R * Math.cos(a), R * Math.sin(a)]); }
+          title = 'Шестигранник ' + fmt(v.hexS);
+          dims = [{ from: [-v.hexS / 2, 0], to: [v.hexS / 2, 0], label: 'ключ ' + fmt(v.hexS) + ' мм', offset: 24 }];
+        } else if (p === 'angle' && pos(v.anA) && pos(v.anT)) {
+          const a = v.anA, t = v.anT;
+          pts = [[0, 0], [a, 0], [a, t], [t, t], [t, a], [0, a]]; title = 'Уголок ' + fmt(a) + ' × ' + fmt(t);
+          dims = [{ from: [0, 0], to: [a, 0], label: fmt(a) + ' мм', offset: 24 }, { from: [0, 0], to: [0, a], label: fmt(t) + ' мм — полка', offset: -24 }];
+        } else if (p === 'channel' && this.channel[v.numCh]) {
+          const r = this.channel[v.numCh];
+          pts = rect(r[1], r[0]); center = fmt(r[2]) + ' кг/м'; title = 'Швеллер №' + fmt(v.numCh);
+          dims = [{ from: [0, 0], to: [r[1], 0], label: fmt(r[1]) + ' мм', offset: 24 }, { from: [r[1], 0], to: [r[1], r[0]], label: fmt(r[0]) + ' мм', offset: 24 }];
+        } else if (p === 'ibeam' && this.ibeam[v.numIb]) {
+          const r = this.ibeam[v.numIb];
+          pts = rect(r[1], r[0]); center = fmt(r[2]) + ' кг/м'; title = 'Двутавр №' + fmt(v.numIb);
+          dims = [{ from: [0, 0], to: [r[1], 0], label: fmt(r[1]) + ' мм', offset: 24 }, { from: [r[1], 0], to: [r[1], r[0]], label: fmt(r[0]) + ' мм', offset: 24 }];
+        }
+        if (!pts) return false;
+        const kgm = this.kgm(v, view.sel || {});
+        V.shape(box, pts, dims, { center: center || (kgm != null ? fmt(kgm) + (p === 'sheet' ? ' кг/м²' : ' кг/м') : ''), title, mini: view.mini });
+        return true;
+      },
+    },
+
+    /* --- Армстронг: подвесной потолок по комнате — плиты, профили, уголок, подвесы --- */
+    armstrong: {
+      modeLabel: 'Комната',
+      modes: [
+        { id: 'rect', label: 'Прямоугольная комната', fields: [
+          { id: 'len', label: 'Длина', unit: 'м', value: '5' },
+          { id: 'wid', label: 'Ширина', unit: 'м', value: '4' },
+        ] },
+        { id: 'plan', label: 'Свой план (ниши, выступы)', plan: { simple: true, presetsKey: 'ROOM_PRESETS' }, fields: [] },
+      ],
+      common: [
+        { id: 'waste', label: 'Запас на подрезку', unit: '%', value: '7' },
+        { id: 'hang', label: 'Подвес на какую площадь', unit: 'м², 1 шт на ~1,2 × 1,2 м = 1,4', value: '1.4' },
+      ],
+      prices: [
+        { id: 'tile', label: 'Плита 600×600', unit: '₽ за шт' },
+        { id: 'main', label: 'Т-профиль несущий 3,7 м', unit: '₽ за шт' },
+        { id: 'cross', label: 'Т-профиль поперечный 1,2 м', unit: '₽ за шт' },
+        { id: 'angle', label: 'Уголок периметральный 3 м', unit: '₽ за шт' },
+        { id: 'hanger', label: 'Подвес', unit: '₽ за шт' },
+      ],
+      shape(v, mode, extras) {
+        if (mode === 'rect') return (pos(v.len) && pos(v.wid)) ? { area: v.len * v.wid, per: 2 * (v.len + v.wid), L: v.len, W: v.wid, pts: [[0, 0], [v.len, 0], [v.len, v.wid], [0, v.wid]] } : null;
+        const P = window.CalcPlan; if (!P || !extras.plan) return null;
+        const g = P.geometry(extras.plan, { w: 1, depth: 1, above: 0 });
+        if (!g.valid) return null;
+        const xs = g.verts.map((p) => p[0]), ys = g.verts.map((p) => p[1]);
+        return { area: g.outerArea, per: g.perimeter, L: Math.max(...xs) - Math.min(...xs), W: Math.max(...ys) - Math.min(...ys), pts: g.verts };
+      },
+      draw(v, mode, box, view, extras) {
+        const V = window.CalcViz; const sh = this.shape(v, mode, extras);
+        if (!V || !sh) return false;
+        const dims = (mode === 'rect')
+          ? [{ from: [0, 0], to: [v.len, 0], label: fmt(v.len) + ' м', offset: 22 }, { from: [v.len, 0], to: [v.len, v.wid], label: fmt(v.wid) + ' м', offset: 22 }]
+          : sh.pts.map((a, i) => { const b = sh.pts[(i + 1) % sh.pts.length]; return { from: a, to: b, label: fmt(Math.hypot(b[0] - a[0], b[1] - a[1])) + ' м', offset: 20 }; });
+        const under = gridUnder(sh, 0.6);
+        V.shape(box, sh.pts, dims, { title: 'Потолок Армстронг: сетка 600 × 600', under: under || undefined, center: under ? '' : fmt(sh.area) + ' м²',
+          caption: under ? 'Сетка 600 × 600: каркас из Т-профилей, плиты просто кладутся в ячейки' : 'Площадь потолка ' + fmt(sh.area) + ' м²' });
+        return true;
+      },
+      compute(v, mode, extras) {
+        const sh = this.shape(v, mode, extras);
+        if (mode === 'plan' && !sh && extras.plan) return { error: 'Контур помещения пересекает сам себя — поправьте углы на плане.' };
+        if (!sh) return null;
+        const wasteK = 1 + (v.waste || 0) / 100;
+        const tiles = Math.ceil(sh.area * wasteK / 0.36 - 1e-9);
+        const nRows = Math.ceil(sh.W / 1.2 - 1e-9);
+        const mains = nRows * Math.ceil(sh.L / 3.7 - 1e-9);
+        const crosses = Math.max(0, Math.ceil(sh.L / 0.6 - 1e-9) - 1) * nRows;
+        const angles = Math.ceil(sh.per / 3 - 1e-9);
+        const hangers = Math.max(1, Math.ceil(sh.area / (pos(v.hang) ? v.hang : 1.4) - 1e-9));
+        const rows = [
+          ['Плита 600×600', fmtInt(tiles) + ' шт (' + fmt(tiles * 0.36) + ' м² с запасом ' + fmt(v.waste || 0) + '%)'],
+          ['Т-профиль несущий 3,7 м', fmtInt(mains) + ' шт: ' + fmtInt(nRows) + ' ' + plural(nRows, 'ряд', 'ряда', 'рядов') + ' по ширине, по ' + fmt(sh.L) + ' м каждый'],
+          ['Т-профиль поперечный 1,2 м', fmtInt(crosses) + ' шт: с шагом 600 мм между несущими'],
+          ['Уголок периметральный 3 м', fmtInt(angles) + ' шт: периметр ' + fmt(sh.per) + ' м по стенам'],
+          ['Подвесы', fmtInt(hangers) + ' шт, шаг ~' + fmt(Math.sqrt(pos(v.hang) ? v.hang : 1.4)) + ' м'],
+        ];
+        return { main: { label: 'Нужно на потолок ' + fmt(sh.area) + ' м²', value: fmtInt(tiles) + ' ' + plural(tiles, 'плита', 'плиты', 'плит') + ' · ' + fmtInt(mains) + ' несущих профилей' }, rows,
+          cost: [
+            { label: 'Плиты 600×600', amount: tiles, unit: plural(tiles, 'шт', 'шт', 'шт'), priceId: 'tile' },
+            { label: 'Несущие 3,7 м', amount: mains, unit: plural(mains, 'шт', 'шт', 'шт'), priceId: 'main' },
+            { label: 'Поперечные 1,2 м', amount: crosses, unit: plural(crosses, 'шт', 'шт', 'шт'), priceId: 'cross' },
+            { label: 'Уголок 3 м', amount: angles, unit: plural(angles, 'шт', 'шт', 'шт'), priceId: 'angle' },
+            { label: 'Подвесы', amount: hangers, unit: plural(hangers, 'шт', 'шт', 'шт'), priceId: 'hanger' },
+          ],
+          note: 'Считается «сухой» потолок типа Армстронг на подвесах: сначала по периметру уголок, потом несущие Т-профили через 1,2 м, между ними поперечные 1,2 м с шагом 600 мм, в ячейки ложатся плиты. На плане с нишами профили режут на месте — запас лучше поднять до 10%.' };
+      },
+    },
+
+    /* --- Раствор: объём слоя → цемент, песок, вода по марке --- */
+    mortar: {
+      modeLabel: 'Где работаем',
+      modes: [
+        { id: 'rect', label: 'Прямоугольная площадка', fields: [
+          { id: 'len', label: 'Длина', unit: 'м', value: '6' },
+          { id: 'wid', label: 'Ширина', unit: 'м', value: '4' },
+          { id: 'thick', label: 'Толщина слоя', unit: 'см', value: '2' },
+        ] },
+        { id: 'plan', label: 'Свой план', plan: { simple: true, presetsKey: 'ROOM_PRESETS' }, fields: [
+          { id: 'thick', label: 'Толщина слоя', unit: 'см', value: '2' },
+        ] },
+        { id: 'area', label: 'Своя площадь', fields: [
+          { id: 'area', label: 'Площадь', unit: 'м²', value: '24' },
+          { id: 'thick', label: 'Толщина слоя', unit: 'см', value: '2' },
+        ] },
+      ],
+      selects: [
+        { id: 'mark', label: 'Марка раствора', default: 'm75', choices: [
+          { id: 'm50', label: 'М50', hint: '1 : 4 — черновая штукатурка, подготовка под стяжку' },
+          { id: 'm75', label: 'М75', hint: '1 : 3 — штукатурка и кладка из обычного кирпича' },
+          { id: 'm100', label: 'М100', hint: '1 : 2 — стяжка тонкая, кладка из пустотелого кирпича' },
+          { id: 'm150', label: 'М150', hint: '1 : 1,5 — ответственная стяжка, цоколь' },
+        ] },
+      ],
+      // Цемент М400 на 1 м³ раствора (средние табличные значения)
+      table: { m50: { kg: 175, ratio: '1 : 4' }, m75: { kg: 195, ratio: '1 : 3' }, m100: { kg: 265, ratio: '1 : 2' }, m150: { kg: 305, ratio: '1 : 1,5' } },
+      shape(v, mode, extras) {
+        if (mode === 'rect') return (pos(v.len) && pos(v.wid)) ? { area: v.len * v.wid, pts: [[0, 0], [v.len, 0], [v.len, v.wid], [0, v.wid]] } : null;
+        if (mode === 'area') return pos(v.area) ? { area: v.area, pts: null } : null;
+        const P = window.CalcPlan; if (!P || !extras.plan) return null;
+        const g = P.geometry(extras.plan, { w: 1, depth: 1, above: 0 });
+        return g.valid ? { area: g.outerArea, pts: g.verts } : null;
+      },
+      draw(v, mode, box, view, extras) {
+        const V = window.CalcViz; const sh = this.shape(v, mode, extras);
+        if (!V || !sh || !sh.pts || !pos(v.thick)) return false;
+        const dims = sh.pts.map((a, i) => { const b = sh.pts[(i + 1) % sh.pts.length]; return { from: a, to: b, label: fmt(Math.hypot(b[0] - a[0], b[1] - a[1])) + ' м', offset: 20 }; });
+        V.shape(box, sh.pts, dims, { center: fmt(sh.area * v.thick / 100, 2) + ' м³', title: 'Слой ' + fmt(v.thick) + ' см', caption: 'Объём = площадь × толщину слоя', mini: view.mini });
+        return true;
+      },
+      compute(v, mode, sel, extras) {
+        const sh = this.shape(v, mode, extras);
+        if (mode === 'plan' && !sh && extras.plan) return { error: 'Контур площадки пересекает сам себя — поправьте углы на плане.' };
+        if (!sh || !pos(v.thick)) return null;
+        const vol = sh.area * v.thick / 100;
+        const row = this.table[sel.mark] || this.table.m75;
+        const cement = vol * row.kg;
+        const sand = cement * ({ '1 : 4': 4, '1 : 3': 3, '1 : 2': 2, '1 : 1,5': 1.5 }[row.ratio]);
+        const bags50 = Math.ceil(cement / 50 - 1e-9), bags25 = Math.ceil(cement / 25 - 1e-9);
+        const rows = [
+          ['Слой', fmt(sh.area) + ' м² × ' + fmt(v.thick) + ' см = ' + fmt(vol, 2) + ' м³'],
+          ['Пропорция', 'цемент : песок = ' + row.ratio + ' (цемент М400)'],
+          ['Цемент', fmt(cement) + ' кг ≈ ' + fmtInt(bags50) + ' мешков по 50 кг или ' + fmtInt(bags25) + ' по 25 кг'],
+          ['Песок', fmt(sand) + ' кг ≈ ' + fmt(sand / 1000) + ' т'],
+          ['Вода', fmt(cement * 0.5) + ' л (≈ 0,5 л на кг цемента)'],
+        ];
+        return { main: { label: 'Нужно на ' + fmt(vol, 2) + ' м³ раствора', value: fmt(cement) + ' кг цемента' }, rows,
+          note: 'Расход — средний табличный для цемента М400 и сухого песка. Песок возят с запасом: в мешке после перевозки всегда меньше, чем в расчёте. Вода на глаз: раствор должен держаться на мастерке и не растекаться.' };
+      },
+    },
+
+    /* --- Профнастил: стена или забор — листы с рабочей шириной, саморезы --- */
+    profnastil: {
+      modeLabel: 'Что обшиваем',
+      modes: [
+        { id: 'wall', label: 'Стена или забор', fields: [
+          { id: 'len', label: 'Длина', unit: 'м', value: '6' },
+          { id: 'hei', label: 'Высота', unit: 'м', value: '2' },
+        ] },
+        { id: 'area', label: 'Своя площадь', fields: [
+          { id: 'area', label: 'Площадь', unit: 'м²', value: '12' },
+        ] },
+      ],
+      common: [
+        { id: 'sheetL', label: 'Длина листа', unit: 'м, вдоль высоты стены', value: '2' },
+        { id: 'waste', label: 'Запас', unit: '%, на подрезку и брак', value: '7' },
+      ],
+      // Марка → [рабочая ширина, полная ширина]: рабочая — сколько лист закрывает с нахлёстом
+      brands: { c8: ['С8', 1.15, 1.2], c20: ['С20', 1.1, 1.15], c21: ['С21', 1.0, 1.05], ns35: ['НС35', 1.0, 1.06] },
+      selects: [
+        { id: 'brand', label: 'Марка профлиста', default: 'c8', choices: [
+          { id: 'c8', label: 'С8', hint: 'тонкий, для забора и временных построек: 1,15 м рабочей ширины' },
+          { id: 'c20', label: 'С20', hint: 'забор и фасад: 1,1 м рабочей ширины' },
+          { id: 'c21', label: 'С21', hint: 'фасад и крыша пристройки: 1 м рабочей ширины' },
+          { id: 'ns35', label: 'НС35', hint: 'несущий: стены и крыша гаража, ангара: 1 м рабочей ширины' },
+        ] },
+      ],
+      prices: [
+        { id: 'sheet', label: 'Лист', unit: '₽ за шт' },
+        { id: 'screw', label: 'Саморез', unit: '₽ за шт' },
+      ],
+      compute(v, mode, sel) {
+        const b = this.brands[sel.brand] || this.brands.c8;
+        const area = mode === 'wall' ? (pos(v.len) && pos(v.hei) ? v.len * v.hei : null) : (pos(v.area) ? v.area : null);
+        if (area == null || !pos(v.sheetL)) return null;
+        const wasteK = 1 + (v.waste || 0) / 100;
+        let sheets, rowsTxt;
+        if (mode === 'wall') {
+          const cols = Math.ceil(v.len / b[1] - 1e-9), rowsN = Math.ceil(v.hei / v.sheetL - 1e-9);
+          sheets = Math.ceil(cols * rowsN * wasteK - 1e-9);
+          rowsTxt = fmtInt(cols) + ' листов в ряду × ' + fmtInt(rowsN) + ' ' + plural(rowsN, 'ряд', 'ряда', 'рядов') + ' по высоте';
+        } else {
+          sheets = Math.ceil(area * wasteK / (b[1] * v.sheetL) - 1e-9);
+          rowsTxt = fmt(area * wasteK) + ' м² с запасом ÷ (' + fmt(b[1]) + ' м рабочей ширины × ' + fmt(v.sheetL) + ' м)';
+        }
+        const screws = Math.ceil(area * wasteK * 7 - 1e-9);
+        const rows = [
+          ['Профлист ' + b[0], fmtInt(sheets) + ' листов ' + fmt(b[2]) + ' × ' + fmt(v.sheetL) + ' м'],
+          ['Раскладка', rowsTxt],
+          ['Площадь', fmt(area) + ' м² зашивается, запас ' + fmt(v.waste || 0) + '%'],
+          ['Саморезы', fmtInt(screws) + ' шт ≈ 7 на м², в каждую нижнюю волну по обрешётке'],
+        ];
+        return { main: { label: 'Нужно профлиста ' + b[0], value: fmtInt(sheets) + ' листов · ' + fmt(sheets * b[2] * v.sheetL) + ' м²' }, rows,
+          cost: [
+            { label: 'Листы ' + b[0], amount: sheets, unit: plural(sheets, 'шт', 'шт', 'шт'), priceId: 'sheet' },
+            { label: 'Саморезы', amount: screws, unit: plural(screws, 'шт', 'шт', 'шт'), priceId: 'screw' },
+          ],
+          note: 'Листы кладут внахлёст на одну волну, поэтому считается рабочая ширина — она меньше полной. У стены с окнами и дверями считайте отдельно: вычтите проёмы, но добавьте откосы.' };
+      },
+      draw(v, mode, box, view, extras) {
+        const V = window.CalcViz; if (!V) return false;
+        const b = this.brands[view.sel ? view.sel.brand : 'c8'] || this.brands.c8;
+        if (mode === 'wall') {
+          if (!pos(v.len) || !pos(v.hei)) return false;
+          const cols = Math.ceil(v.len / b[1] - 1e-9);
+          const under = (svg, X, Y, el) => {
+            for (let i = 0; i < cols; i++) {
+              const x0 = i * b[1];
+              svg.appendChild(el('rect', { x: X([x0, 0]).toFixed(1), y: Y([0, v.hei]).toFixed(1), width: Math.abs(X([Math.min(x0 + b[1], v.len), 0]) - X([x0, 0])).toFixed(1), height: Math.abs(Y([0, 0]) - Y([0, v.hei])).toFixed(1), class: 'viz-plank' + (i % 2 ? ' viz-plank--cut' : '') }));
+            }
+          };
+          V.shape(box, [[0, 0], [v.len, 0], [v.len, v.hei], [0, v.hei]], [
+            { from: [0, 0], to: [v.len, 0], label: fmt(v.len) + ' м', offset: 22 },
+            { from: [v.len, 0], to: [v.len, v.hei], label: fmt(v.hei) + ' м', offset: 22 },
+          ], { title: 'Стена из профлиста ' + b[0], under, caption: fmtInt(cols) + ' листов в ряд, границы цвета — нахлёсты', mini: view.mini });
+          return true;
+        }
+        if (!pos(v.area)) return false;
+        V.shape(box, [[0, 0], [12, 0], [12, 1], [0, 1]], [{ from: [0, 0], to: [12, 0], label: fmt(v.area) + ' м²', offset: 22 }],
+          { center: fmt(v.area) + ' м²', title: 'Площадь обшивки', mini: view.mini });
+        return true;
+      },
+    },
+
+    /* --- Цемент: мешки на объём и объём из мешков, марки М100–М300 --- */
+    cement: {
+      modeLabel: 'Что считаем',
+      modes: [
+        { id: 'need', label: 'Сколько мешков нужно', fields: [
+          { id: 'vol', label: 'Объём замеса', unit: 'м³', value: '1' },
+        ] },
+        { id: 'have', label: 'Сколько кубов из мешков', fields: [
+          { id: 'bags', label: 'Мешков цемента', unit: 'шт по 50 кг', value: '10', int: true },
+        ] },
+      ],
+      selects: [
+        { id: 'mark', label: 'На что замешиваем', default: 'm200', choices: [
+          { id: 'm100', label: 'Бетон М100', hint: 'стяжка толстая, отмостка: 200 кг цемента на 1 м³' },
+          { id: 'm150', label: 'Бетон М150', hint: 'дорожки, стяжка: 235 кг на 1 м³' },
+          { id: 'm200', label: 'Бетон М200', hint: 'полы, отмостка, лестницы: 265 кг на 1 м³' },
+          { id: 'm250', label: 'Бетон М250', hint: 'отмостка, заборные столбы: 300 кг на 1 м³' },
+          { id: 'm300', label: 'Бетон М300', hint: 'фундамент, плита: 335 кг на 1 м³' },
+        ] },
+      ],
+      // Цемент М400 на 1 м³ бетона (средние табличные)
+      table: { m100: { kg: 200, what: 'бетон М100' }, m150: { kg: 235, what: 'бетон М150' }, m200: { kg: 265, what: 'бетон М200' }, m250: { kg: 300, what: 'бетон М250' }, m300: { kg: 335, what: 'бетон М300' } },
+      compute(v, mode, sel) {
+        const row = this.table[sel.mark] || this.table.m200;
+        if (mode === 'have') {
+          if (!pos(v.bags)) return null;
+          const kg = v.bags * 50;
+          const vol = kg / row.kg;
+          return { main: { label: fmtInt(v.bags) + ' мешков по 50 кг на ' + row.what, value: fmt(vol, 2) + ' м³' }, rows: [
+            ['Цемент', fmtInt(kg) + ' кг'],
+            ['Расход', fmt(row.kg) + ' кг на 1 м³ (' + row.what + ', цемент М400)'],
+            ['Щебень и песок', 'на этот объём понадобится — посчитайте в калькуляторе бетона'],
+          ],
+            note: 'Пересчёт мешков в объём ориентировочный: расход цемента плавает по марке завода и фактической прочности. Полный состав замеса — в калькуляторе бетона.' };
+        }
+        if (!pos(v.vol)) return null;
+        const kg = v.vol * row.kg;
+        const bags = Math.ceil(kg / 50 - 1e-9);
+        return { main: { label: 'На ' + fmt(v.vol) + ' м³ ' + row.what, value: fmtInt(bags) + ' мешков по 50 кг' }, rows: [
+          ['Цемент', fmt(kg) + ' кг ≈ ' + fmtInt(bags) + ' мешков по 50 кг'],
+          ['Расход', fmt(row.kg) + ' кг на 1 м³ (цемент М400)'],
+          ['Вода', fmt(kg * 0.5) + ' л ≈ 0,5 л на кг цемента'],
+        ],
+          note: 'Расход средний табличный. Мешки берите из одной партии: цемент из разных заводов может дать разный цвет и срок схватывания. Полный состав замеса — в калькуляторе бетона.' };
       },
     },
 
@@ -6195,6 +6626,61 @@ const CALCS = {
       pieces: 'Сколько досок покупаете.',
     },
     helpPics: ['bThick', 'bWid', 'bLen'],
+  });
+  Object.assign(CALCS.metal, {
+    help: {
+      lenM: 'Длина одной штуки в метрах. Для листа — размер листа из полей ниже, здесь всегда 1.',
+      countM: 'Сколько штук покупаете.',
+      tons: 'Сколько тонн нужно разложить на метры или листы.',
+      thick: 'Толщина листа в миллиметрах: 1 мм весит 7,85 кг/м².',
+      sheetW: 'Ширина листа: 1,25 м у стандартного стального, 1–1,2 м у оцинковки.',
+      sheetL: 'Длина листа: обычно 2,5 м, оцинковка — рулоном или 2 м.',
+      dD: 'Диаметр круга в миллиметрах: пруток или катанка.',
+      sqA: 'Сторона квадрата в миллиметрах.',
+      hexS: 'Ключ шестигранника — размер гаечного ключа. Калиброванный шестигранник 17 мм ≈ ключ 17.',
+      pD: 'Наружный диаметр трубы: 21, 27, 32 — водогазопроводная, 57 и больше — электросварная.',
+      pA: 'Длинная сторона сечения трубы в миллиметрах.',
+      pB: 'Короткая сторона сечения: у квадратной равна первой.',
+      wall: 'Толщина стенки: у ВГП 21×2,5, у электросварной 57×3,5. Есть в маркировке трубы.',
+      anA: 'Ширина полки уголка: первое число в маркировке «50×5».',
+      anT: 'Толщина полки: второе число в маркировке.',
+      numCh: 'Номер швеллера — это высота стенки в сантиметрах: №10 высотой 100 мм.',
+      numIb: 'Номер двутавра — высота в сантиметрах: №20 высотой 200 мм.',
+    },
+  });
+  Object.assign(CALCS.armstrong, {
+    help: {
+      len: 'Длина комнаты по потолку.',
+      wid: 'Ширина комнаты по потолку.',
+      waste: 'Запас на подрезку у стен и подгонку. Обычно 5–7%, на комнате с нишами — 10%.',
+      hang: 'На сколько квадратных метров хватает одного подвеса. С шагом 1,2 × 1,2 м — на 1,44 м².',
+    },
+    helpPics: ['len', 'wid'],
+  });
+  Object.assign(CALCS.mortar, {
+    help: {
+      len: 'Длина площадки в метрах.',
+      wid: 'Ширина площадки в метрах.',
+      thick: 'Толщина слоя в сантиметрах: штукатурка 2–3, стяжка 5–8, кладочный слой около 1,2 см на метр высоты.',
+      area: 'Площадь под слоем, если она уже известна.',
+    },
+    helpPics: ['len', 'wid', 'thick'],
+  });
+  Object.assign(CALCS.profnastil, {
+    help: {
+      len: 'Длина стены или забора в метрах.',
+      hei: 'Высота стены в метрах.',
+      area: 'Площадь обшивки, если она уже известна: длина × высота за вычетом проёмов.',
+      sheetL: 'Длина листа вдоль высоты стены. Листы продают 2–3 м, резать можно.',
+      waste: 'Запас на подрезку у углов и брак листов. Обычно 5–7%.',
+    },
+    helpPics: ['len', 'hei'],
+  });
+  Object.assign(CALCS.cement, {
+    help: {
+      vol: 'Сколько кубометров замешиваете. Куб бетона — это два-три тележных замеса.',
+      bags: 'Сколько мешков цемента по 50 кг есть в наличии.',
+    },
   });
   Object.assign(CALCS.insul, {
     help: {
