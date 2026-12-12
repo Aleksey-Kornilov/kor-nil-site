@@ -28,8 +28,9 @@ async function sobrat() {
   const hist = await queryDays(shift(today, -75), today);
   const po = hist.lastDate || shift(today, -3);
   const d7 = shift(po, -6), d30 = shift(po, -29), b7 = shift(po, -13), b30 = shift(po, -59);
-  // Популярные запросы Вебмастер отдаёт только за длинные окна: короче ~60 дней — пусто
-  const d60 = shift(po, -59);
+  // Грабля 12.12.2026: окна «60 дней» Вебмастер внезапно отдаёт пустыми (count:0), «90 дней» — живые.
+  // Окно держим длинным и подпись в панели меняем вместе с числом здесь.
+  const d60 = shift(po, -89);
 
   const [zaprosy, p7, p30, svodka, indeksIstoriya] = await Promise.all([
     popular(d60, po, 50),
@@ -45,7 +46,7 @@ async function sobrat() {
   return {
     obnovleno: new Date().toISOString(),
     dannye_po: po,
-    zaprosy_dney: 60,
+    zaprosy_dney: 90,
     pokazy: {
       n7: summa(hist.days, d7, po), b7: summa(hist.days, b7, shift(po, -7)),
       n30: summa(hist.days, d30, po), b30: summa(hist.days, b30, shift(po, -30)),
