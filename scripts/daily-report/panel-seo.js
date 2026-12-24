@@ -3,7 +3,7 @@
 // admin/seo.json, закрытый той же сессией. Только суммы, данных людей нет.
 // Запуск: cron раз в день; `--dry` печатает файл, ничего не записывая.
 'use strict';
-const { fs, path, today, shift, metrika, wm, popular, queryDays, pagePath } = require('./common');
+const { fs, path, today, shift, metrika, wm, analitika, sumDays, queryDays, pagePath } = require('./common');
 
 const SITE = process.env.KOR_NIL_SITE || '/root/kor-nil-site';
 const FAJL = path.join(SITE, 'admin', 'seo.json');
@@ -28,12 +28,10 @@ async function sobrat() {
   const hist = await queryDays(shift(today, -75), today);
   const po = hist.lastDate || shift(today, -3);
   const d7 = shift(po, -6), d30 = shift(po, -29), b7 = shift(po, -13), b30 = shift(po, -59);
-  // Грабля 12.12.2026: окна «60 дней» Вебмастер внезапно отдаёт пустыми (count:0), «90 дней» — живые.
-  // Окно держим длинным и подпись в панели меняем вместе с числом здесь.
-  const d60 = shift(po, -89);
 
-  const [zaprosy, p7, p30, svodka, indeksIstoriya] = await Promise.all([
-    popular(d60, po, 50),
+  const [poZaprosam, poStranicam, p7, p30, svodka, indeksIstoriya] = await Promise.all([
+    analitika('QUERY'),
+    analitika('URL'),
     prosmotry(d7, po),
     prosmotry(d30, po),
     wm('/summary'),
@@ -43,10 +41,24 @@ async function sobrat() {
   const adresy = [...p30.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15);
   const istoriya = (indeksIstoriya.history || []).filter((p) => p.value > 0);
 
+  // Окно отчёта задаёт сам Яндекс (около двух недель) — берём его границы из данных
+  const daty = [...poStranicam.values()].flat().filter((d) => d.shows).map((d) => d.date).sort();
+  const s = daty[0], do_ = daty[daty.length - 1];
+  if (!s) throw new Error('аналитика запросов пустая');
+  const polovina = shift(do_, -6);
+  const stroka = (days) => {
+    const i = sumDays(days, s, do_);
+    return { pokazy: i.shows, kliky: i.clicks, ctr: i.shows ? Math.round((i.clicks / i.shows) * 1000) / 10 : 0,
+      mesto: i.shows ? Math.round((i.posW / i.shows) * 10) / 10 : 0 };
+  };
+  const vse = [...poZaprosam].map(([tekst, days]) => ({ tekst, ...stroka(days) }))
+    .filter((q) => q.pokazy).sort((a, b) => b.pokazy - a.pokazy || b.kliky - a.kliky);
+
   return {
     obnovleno: new Date().toISOString(),
     dannye_po: po,
-    zaprosy_dney: 90,
+    zaprosy_s: s, zaprosy_po: do_,
+    zaprosy_vsego: { zaprosov: vse.length, pokazy: vse.reduce((n, q) => n + q.pokazy, 0), kliky: vse.reduce((n, q) => n + q.kliky, 0) },
     pokazy: {
       n7: summa(hist.days, d7, po), b7: summa(hist.days, b7, shift(po, -7)),
       n30: summa(hist.days, d30, po), b30: summa(hist.days, b30, shift(po, -30)),
@@ -56,11 +68,12 @@ async function sobrat() {
       bylo: istoriya.length > 1 ? istoriya[0].value : null,
       bylo_data: istoriya.length > 1 ? istoriya[0].date.slice(0, 10) : null,
     },
-    zaprosy: zaprosy.map((q) => ({
-      tekst: q.text, pokazy: q.shows, kliky: q.clicks,
-      ctr: q.shows ? Math.round((q.clicks / q.shows) * 1000) / 10 : 0,
-      mesto: Math.round(q.pos * 10) / 10,
-    })),
+    // 50 самых показываемых и все, по которым кликнули: иначе клики по редким запросам не видны
+    zaprosy: vse.filter((q, i) => i < 50 || q.kliky),
+    stranicy_poisk: [...poStranicam].filter(([adres]) => !SKRYTO.test(adres))
+      .map(([adres, days]) => ({ nazvanie: pagePath(adres), adres, ...stroka(days),
+        n7: sumDays(days, polovina, do_).shows, b7: sumDays(days, shift(do_, -13), shift(do_, -7)).shows }))
+      .filter((x) => x.pokazy).sort((a, b) => b.pokazy - a.pokazy),
     stranicy: adresy.map(([adres, n30]) => ({
       nazvanie: pagePath(adres), adres, d7: p7.get(adres) || 0, d30: n30,
     })),

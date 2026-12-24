@@ -3,5 +3,8 @@
 .poisk-blok .plitka { margin-top: 12px; }
 .poisk-blok .prostaya td:nth-child(n+2), .poisk-blok .prostaya th:nth-child(n+2) { text-align: right; padding-right: 0; padding-left: 12px; }
 .poisk-blok .prostaya td:first-child { overflow-wrap: anywhere; }
+.poisk-blok .po-stranicam td:first-child { overflow-wrap: break-word; }
+.poisk-blok .po-dnyam .po-stranicam td:first-child { overflow-wrap: anywhere; }
+.poisk-blok .po-stranicam td:nth-child(n+2), .poisk-blok .po-stranicam th:nth-child(n+2) { padding-left: 7px; }
 .poisk-blok .nol-klikov td { background: color-mix(in srgb, var(--krasn, #b3261e) 7%, transparent); }
 .poisk-blok .plitka > .po-dnyam { margin-top: 8px; }

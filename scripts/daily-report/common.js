@@ -25,11 +25,12 @@ const human = (s) => new Date(s + 'T12:00:00Z').toLocaleDateString('ru-RU', { da
 const Y = shift(today, -1);
 
 /* ---------- запросы с повторами: Вебмастер иногда с первого раза отвечает пустым ---------- */
-async function get(url) {
+async function get(url, body) {
   let last;
   for (let i = 0; i < 3; i++) {
     try {
-      const r = await fetch(url, { headers: { Authorization: 'OAuth ' + TOKEN }, signal: AbortSignal.timeout(30000) });
+      const r = await fetch(url, Object.assign({ headers: { Authorization: 'OAuth ' + TOKEN }, signal: AbortSignal.timeout(30000) },
+        body && { method: 'POST', body: JSON.stringify(body), headers: { Authorization: 'OAuth ' + TOKEN, 'Content-Type': 'application/json' } }));
       const text = await r.text();
       if (r.ok && text) return JSON.parse(text);
       last = new Error(r.status + ' ' + text.slice(0, 120));
@@ -133,6 +134,23 @@ async function popular(d1, d2, limit) {
   const r = await wm(`/search-queries/popular?order_by=TOTAL_SHOWS&query_indicator=TOTAL_SHOWS&query_indicator=TOTAL_CLICKS&query_indicator=AVG_SHOW_POSITION&date_from=${d1}&date_to=${d2}&limit=${limit}`);
   return r.queries.map((x) => ({ text: x.query_text, shows: x.indicators.TOTAL_SHOWS || 0, clicks: x.indicators.TOTAL_CLICKS || 0, pos: x.indicators.AVG_SHOW_POSITION || 0 }));
 }
+// Отчёт «Аналитика запросов»: показы и клики по дням, примерно за две недели. В отличие от popular() клики
+// здесь настоящие — popular() почти всем запросам отдаёт 0. vid: 'QUERY' — запросы, 'URL' — страницы.
+async function analitika(vid) {
+  const list = (offset) => get(WM + '/query-analytics/list', { offset, limit: 500, device_type_indicator: 'ALL', text_indicator: vid, region_ids: [], filters: {} });
+  const first = await list(0);
+  const parts = [first];
+  const offsets = [];
+  for (let o = 500; o < Math.min(first.count, 10000); o += 500) offsets.push(o);
+  while (offsets.length) parts.push(...await Promise.all(offsets.splice(0, 3).map(list)));
+  const out = new Map(); // между страницами выдачи строка может повториться — Map оставит одну
+  for (const x of parts.flatMap((p) => p.text_indicator_to_statistics || [])) {
+    const days = {};
+    for (const s of x.statistics) (days[s.date] = days[s.date] || {})[s.field] = s.value;
+    out.set(x.text_indicator.value, Object.entries(days).map(([date, d]) => ({ date, shows: d.IMPRESSIONS || 0, clicks: d.CLICKS || 0, pos: d.POSITION || 0 })));
+  }
+  return out;
+}
 async function problems() {
   const d = await wm('/diagnostics');
   return Object.entries(d.problems).filter(([, p]) => p.state === 'PRESENT').map(([k, p]) => ({ code: k, severity: p.severity }));
@@ -152,5 +170,5 @@ function verdict(sig, span) {
 module.exports = {
   fs, path, HERE, SINCE, today, Y, shift, human, DAY, get, metrika, wm,
   plural, people, times, dur, num1, change, pagePath, deviceLine, SOURCES, USEFUL, PROBLEMS, problemLine, isUrgent,
-  goalsList, windowStats, queryDays, sumDays, popular, problems, verdict,
+  goalsList, windowStats, queryDays, sumDays, popular, analitika, problems, verdict,
 };
