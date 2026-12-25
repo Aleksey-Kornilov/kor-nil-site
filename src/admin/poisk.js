@@ -14,8 +14,6 @@
 
   // «+12%» для узкого столбца таблицы, большой рост — «×14»
   const rost = (n, b) => (!b ? (n ? 'новая' : '—') : n === b ? '0%' : n >= b * 3 ? `×${Math.round(n / b)}` : `${n > b ? '+' : '−'}${Math.round(Math.abs(n - b) / b * 100)}%`);
-  // Почти все страницы — калькуляторы: без этого слова названия влезают на телефоне
-  const korotko = (t) => { const k = t.replace(/^Калькулятор /, ''); return k.charAt(0).toUpperCase() + k.slice(1); };
   const MALO = 5; // столько показов без кликов — уже повод посмотреть на заголовок страницы
 
   function plitka(chislo, podpis, poyasnenie) {
@@ -34,7 +32,7 @@
   function tablicaStranic(stranicy) {
     return el('table', { klass: 'prostaya po-stranicam' },
       el('thead', {}, el('tr', {}, ...['Страница', 'Показы', 'Неделя', 'Клики', 'Место'].map((t) => el('th', { scope: 'col' }, t)))),
-      el('tbody', {}, ...stranicy.map((s) => el('tr', {}, el('td', {}, korotko(s.nazvanie)), el('td', {}, s.pokazy),
+      el('tbody', {}, ...stranicy.map((s) => el('tr', {}, el('td', {}, s.nazvanie), el('td', {}, s.pokazy),
         el('td', {}, rost(s.n7, s.b7)), el('td', {}, s.kliky), el('td', {}, s.mesto)))));
   }
 
